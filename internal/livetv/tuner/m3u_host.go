@@ -76,8 +76,8 @@ func SourceKey(tuner config.TunerHostInfo) string {
 // it returns the cached list. When a download fails and an earlier list
 // exists, it returns that list with the error. Every error has the tuner
 // credentials masked. The cache holds the whole playlist; the tuner's group
-// filter applies to each list returned (D-91), so a filter edit needs no
-// download.
+// and channel filters apply to each list returned (D-91), so a filter edit
+// needs no download.
 func (h *M3UHost) Channels(ctx context.Context, tuner config.TunerHostInfo) ([]Channel, error) {
 	channels, err := h.allChannels(ctx, tuner)
 	if channels == nil {

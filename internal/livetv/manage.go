@@ -71,7 +71,7 @@ func (s *Service) SaveTunerHost(ctx context.Context, info config.TunerHostInfo) 
 	} else {
 		previous := current.TunerHosts[index]
 		info.KeepDeadfinFields(previous)
-		if !groupsOnlyChange(previous, info) {
+		if !filterOnlyChange(previous, info) {
 			s.forget(previous)
 		}
 	}
@@ -96,14 +96,16 @@ func (s *Service) SaveTunerHost(ctx context.Context, info config.TunerHostInfo) 
 	return info, nil
 }
 
-// groupsOnlyChange reports a save that changes only the group filter. Such
-// a save keeps the cached playlist, so it downloads nothing (D-91).
-func groupsOnlyChange(previous, next config.TunerHostInfo) bool {
-	if slices.Equal(previous.IncludeGroups, next.IncludeGroups) && slices.Equal(previous.ExcludeGroups, next.ExcludeGroups) {
+// filterOnlyChange reports a save that changes only the group and channel
+// filters. Such a save keeps the cached playlist, so it downloads nothing
+// (D-91).
+func filterOnlyChange(previous, next config.TunerHostInfo) bool {
+	if slices.Equal(previous.IncludeGroups, next.IncludeGroups) && slices.Equal(previous.ExcludeGroups, next.ExcludeGroups) &&
+		slices.Equal(previous.IncludeChannels, next.IncludeChannels) && slices.Equal(previous.ExcludeChannels, next.ExcludeChannels) {
 		return false
 	}
-	previous.IncludeGroups, previous.ExcludeGroups = nil, nil
-	next.IncludeGroups, next.ExcludeGroups = nil, nil
+	previous.IncludeGroups, previous.ExcludeGroups, previous.IncludeChannels, previous.ExcludeChannels = nil, nil, nil, nil
+	next.IncludeGroups, next.ExcludeGroups, next.IncludeChannels, next.ExcludeChannels = nil, nil, nil, nil
 	return reflect.DeepEqual(previous, next)
 }
 

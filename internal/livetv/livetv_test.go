@@ -713,7 +713,7 @@ func TestGuideInfo(t *testing.T) {
 func TestSaveTunerHostKeepsDeadfinFields(t *testing.T) {
 	skip, minutes, interval := true, 60, 250
 	options := config.DefaultLiveTvOptions()
-	options.TunerHosts = []config.TunerHostInfo{{Id: "t1", Type: "fake", Url: "http://a", SkipVodEntries: &skip, PlaylistRefreshMinutes: &minutes, StreamOpenIntervalMs: &interval, IncludeGroups: []string{"News"}, ExcludeGroups: []string{"Kids"}}}
+	options.TunerHosts = []config.TunerHostInfo{{Id: "t1", Type: "fake", Url: "http://a", SkipVodEntries: &skip, PlaylistRefreshMinutes: &minutes, StreamOpenIntervalMs: &interval, IncludeGroups: []string{"News"}, ExcludeGroups: []string{"Kids"}, IncludeChannels: []string{"wbay"}, ExcludeChannels: []string{"qvc"}}}
 	host := &fakeHost{}
 	f := newFixture(t, options, []tuner.Host{host})
 	saved, err := f.service.SaveTunerHost(t.Context(), config.TunerHostInfo{Id: "T1", Type: "fake", Url: "http://b"})
@@ -724,7 +724,8 @@ func TestSaveTunerHostKeepsDeadfinFields(t *testing.T) {
 	for _, value := range []config.TunerHostInfo{saved, stored} {
 		if value.SkipVodEntries == nil || !*value.SkipVodEntries || value.PlaylistRefreshMinutes == nil || *value.PlaylistRefreshMinutes != 60 || value.Url != "http://b" ||
 			value.StreamOpenIntervalMs == nil || *value.StreamOpenIntervalMs != 250 ||
-			!slices.Equal(value.IncludeGroups, []string{"News"}) || !slices.Equal(value.ExcludeGroups, []string{"Kids"}) {
+			!slices.Equal(value.IncludeGroups, []string{"News"}) || !slices.Equal(value.ExcludeGroups, []string{"Kids"}) ||
+			!slices.Equal(value.IncludeChannels, []string{"wbay"}) || !slices.Equal(value.ExcludeChannels, []string{"qvc"}) {
 			t.Fatalf("saved %+v", value)
 		}
 	}
@@ -798,6 +799,17 @@ func TestRefreshGuideAppliesTunerGroupFilter(t *testing.T) {
 	}
 	if result, err := f.service.RefreshGuide(t.Context(), nil); err != nil || result.Channels != 2 {
 		t.Fatalf("include refresh %+v, %v", result, err)
+	}
+
+	// A channel-filter edit also reuses the cache: keep one News channel
+	// by tvg-id and one by name, and drop the Sports channel.
+	info.IncludeChannels = []string{"FAKE-NEWS.fake", "fast-token"}
+	info.ExcludeChannels = []string{"fake-sports"}
+	if _, err := f.service.SaveTunerHost(t.Context(), info); err != nil {
+		t.Fatalf("channel filter save read the playlist: %v", err)
+	}
+	if result, err := f.service.RefreshGuide(t.Context(), nil); err != nil || result.Channels != 3 {
+		t.Fatalf("channel filter refresh %+v, %v", result, err)
 	}
 
 	// Any other edit is a retry: it drops the cache and reads the source.

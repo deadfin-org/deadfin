@@ -92,6 +92,13 @@ type TunerHostInfo struct {
 	// stored list on a save; an empty list clears it.
 	IncludeGroups []string `json:"IncludeGroups,omitzero"`
 	ExcludeGroups []string `json:"ExcludeGroups,omitzero"`
+	// IncludeChannels and ExcludeChannels filter an M3U tuner's channels
+	// by tvg-id or name, ignoring case (D-91). They win over the group
+	// lists: an included channel is kept whatever its group, an excluded
+	// channel is always dropped. Nil keeps the stored list on a save; an
+	// empty list clears it.
+	IncludeChannels []string `json:"IncludeChannels,omitzero"`
+	ExcludeChannels []string `json:"ExcludeChannels,omitzero"`
 }
 
 // KeepDeadfinFields copies the Deadfin-only members of previous that host
@@ -115,12 +122,19 @@ func (host *TunerHostInfo) KeepDeadfinFields(previous TunerHostInfo) {
 	if host.ExcludeGroups == nil && previous.ExcludeGroups != nil {
 		host.ExcludeGroups = append([]string{}, previous.ExcludeGroups...)
 	}
+	if host.IncludeChannels == nil && previous.IncludeChannels != nil {
+		host.IncludeChannels = append([]string{}, previous.IncludeChannels...)
+	}
+	if host.ExcludeChannels == nil && previous.ExcludeChannels != nil {
+		host.ExcludeChannels = append([]string{}, previous.ExcludeChannels...)
+	}
 }
 
 func (host TunerHostInfo) clone() TunerHostInfo {
 	cloned := host
 	cloned.SkipVodEntries, cloned.PlaylistRefreshMinutes, cloned.StreamOpenIntervalMs = nil, nil, nil
 	cloned.IncludeGroups, cloned.ExcludeGroups = nil, nil
+	cloned.IncludeChannels, cloned.ExcludeChannels = nil, nil
 	cloned.KeepDeadfinFields(host)
 	return cloned
 }
@@ -519,8 +533,10 @@ type tunerHostInfoXML struct {
 	StreamOpenIntervalMs          *int    `xml:"StreamOpenIntervalMs,omitempty"`
 	// A nil group list writes no element; an empty list writes an empty
 	// element, so the reload keeps the difference.
-	IncludeGroups *stringArrayXML `xml:"IncludeGroups,omitempty"`
-	ExcludeGroups *stringArrayXML `xml:"ExcludeGroups,omitempty"`
+	IncludeGroups   *stringArrayXML `xml:"IncludeGroups,omitempty"`
+	ExcludeGroups   *stringArrayXML `xml:"ExcludeGroups,omitempty"`
+	IncludeChannels *stringArrayXML `xml:"IncludeChannels,omitempty"`
+	ExcludeChannels *stringArrayXML `xml:"ExcludeChannels,omitempty"`
 }
 
 // MarshalXML writes one <TunerHostInfo> element.
@@ -549,6 +565,8 @@ func (host TunerHostInfo) MarshalXML(encoder *xml.Encoder, start xml.StartElemen
 		StreamOpenIntervalMs:          h.StreamOpenIntervalMs,
 		IncludeGroups:                 groupsXML(h.IncludeGroups),
 		ExcludeGroups:                 groupsXML(h.ExcludeGroups),
+		IncludeChannels:               groupsXML(h.IncludeChannels),
+		ExcludeChannels:               groupsXML(h.ExcludeChannels),
 	}, start)
 }
 
@@ -581,6 +599,8 @@ func (host *TunerHostInfo) UnmarshalXML(decoder *xml.Decoder, start xml.StartEle
 	decoded.StreamOpenIntervalMs = document.StreamOpenIntervalMs
 	decoded.IncludeGroups = groupsFromXML(document.IncludeGroups)
 	decoded.ExcludeGroups = groupsFromXML(document.ExcludeGroups)
+	decoded.IncludeChannels = groupsFromXML(document.IncludeChannels)
+	decoded.ExcludeChannels = groupsFromXML(document.ExcludeChannels)
 	*host = decoded
 	return nil
 }

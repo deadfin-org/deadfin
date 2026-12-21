@@ -11,7 +11,12 @@ import (
 )
 
 func TestFilterGroups(t *testing.T) {
-	channels := []tuner.Channel{{ID: "a", Group: "News"}, {ID: "b", Group: " sports "}, {ID: "c"}, {ID: "d", Group: "FR | Kids"}}
+	channels := []tuner.Channel{
+		{ID: "a", Group: "News", Name: "WI | GREEN BAY | ABC 2 WBAY", TunerChannelID: "ABCWBAY.us"},
+		{ID: "b", Group: " sports ", Name: "ESPN"},
+		{ID: "c", Name: "No Group"},
+		{ID: "d", Group: "FR | Kids", TunerChannelID: "gulli.fr"},
+	}
 	ids := func(list []tuner.Channel) []string {
 		out := []string{}
 		for _, channel := range list {
@@ -20,17 +25,25 @@ func TestFilterGroups(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		name             string
-		include, exclude []string
-		want             []string
+		name                             string
+		include, exclude                 []string
+		includeChannels, excludeChannels []string
+		want                             []string
 	}{
-		{"none", nil, nil, []string{"a", "b", "c", "d"}},
-		{"empty lists", []string{}, []string{}, []string{"a", "b", "c", "d"}},
-		{"include", []string{"SPORTS", "fr | kids"}, nil, []string{"b", "d"}},
-		{"exclude", nil, []string{"news ", ""}, []string{"b", "d"}},
-		{"include then exclude", []string{"news", "sports"}, []string{"Sports"}, []string{"a"}},
+		{"none", nil, nil, nil, nil, []string{"a", "b", "c", "d"}},
+		{"empty lists", []string{}, []string{}, []string{}, []string{}, []string{"a", "b", "c", "d"}},
+		{"include", []string{"SPORTS", "fr | kids"}, nil, nil, nil, []string{"b", "d"}},
+		{"exclude", nil, []string{"news ", ""}, nil, nil, []string{"b", "d"}},
+		{"include then exclude", []string{"news", "sports"}, []string{"Sports"}, nil, nil, []string{"a"}},
+		{"include channel by tvg-id", []string{"sports"}, nil, []string{" abcwbay.US "}, nil, []string{"a", "b"}},
+		{"include channel by name", nil, nil, []string{"no group", "wi | green bay | abc 2 wbay"}, nil, []string{"a", "c"}},
+		{"included channel beats excluded group", []string{"news", "sports"}, []string{"news"}, []string{"ABCWBAY.us"}, nil, []string{"a", "b"}},
+		{"include channel alone keeps only it", nil, []string{"news"}, []string{"ABCWBAY.us"}, nil, []string{"a"}},
+		{"exclude channel", nil, nil, nil, []string{"Gulli.fr", "espn", ""}, []string{"a", "c"}},
+		{"exclude channel beats include", []string{"sports"}, nil, []string{"ESPN", "ABCWBAY.us"}, []string{"espn"}, []string{"a"}},
 	} {
-		got := ids(tuner.FilterGroups(config.TunerHostInfo{IncludeGroups: tc.include, ExcludeGroups: tc.exclude}, channels))
+		host := config.TunerHostInfo{IncludeGroups: tc.include, ExcludeGroups: tc.exclude, IncludeChannels: tc.includeChannels, ExcludeChannels: tc.excludeChannels}
+		got := ids(tuner.FilterGroups(host, channels))
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}

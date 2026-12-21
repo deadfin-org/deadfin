@@ -219,7 +219,7 @@ func TestLiveTvDeadfinTunerFieldsKeptAcrossStockSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	manager := openManager(t, paths)
-	body := []byte(`{"TunerHosts":[{"Id":"0123456789abcdef0123456789abcdef","Type":"m3u","Url":"http://x.test/a.m3u","SkipVodEntries":true,"PlaylistRefreshMinutes":60,"StreamOpenIntervalMs":0,"IncludeGroups":[],"ExcludeGroups":["US | Adult","XXX"]}]}`)
+	body := []byte(`{"TunerHosts":[{"Id":"0123456789abcdef0123456789abcdef","Type":"m3u","Url":"http://x.test/a.m3u","SkipVodEntries":true,"PlaylistRefreshMinutes":60,"StreamOpenIntervalMs":0,"IncludeGroups":[],"ExcludeGroups":["US | Adult","XXX"],"IncludeChannels":["ABCWBAY.us"],"ExcludeChannels":[]}]}`)
 	if err := manager.SaveNamedConfiguration(t.Context(), "livetv", body); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,8 @@ func TestLiveTvDeadfinTunerFieldsKeptAcrossStockSave(t *testing.T) {
 	if loaded.SkipVodEntries == nil || !*loaded.SkipVodEntries || loaded.PlaylistRefreshMinutes == nil || *loaded.PlaylistRefreshMinutes != 60 ||
 		loaded.StreamOpenIntervalMs == nil || *loaded.StreamOpenIntervalMs != 0 ||
 		loaded.IncludeGroups == nil || len(loaded.IncludeGroups) != 0 ||
-		!slices.Equal(loaded.ExcludeGroups, []string{"US | Adult", "XXX"}) {
+		!slices.Equal(loaded.ExcludeGroups, []string{"US | Adult", "XXX"}) ||
+		!slices.Equal(loaded.IncludeChannels, []string{"ABCWBAY.us"}) || loaded.ExcludeChannels == nil || len(loaded.ExcludeChannels) != 0 {
 		t.Fatalf("reload lost Deadfin fields: %#v", loaded)
 	}
 	stock := []byte(`{"GuideDays":3,"TunerHosts":[{"Id":"0123456789ABCDEF0123456789ABCDEF","Type":"m3u","Url":"http://x.test/b.m3u"}]}`)
@@ -245,7 +246,8 @@ func TestLiveTvDeadfinTunerFieldsKeptAcrossStockSave(t *testing.T) {
 	host := openManager(t, paths).LiveTv().TunerHosts[0]
 	if host.Url != "http://x.test/b.m3u" || host.SkipVodEntries == nil || !*host.SkipVodEntries || host.PlaylistRefreshMinutes == nil || *host.PlaylistRefreshMinutes != 60 ||
 		host.StreamOpenIntervalMs == nil || *host.StreamOpenIntervalMs != 0 || host.IncludeGroups == nil ||
-		!slices.Equal(host.ExcludeGroups, []string{"US | Adult", "XXX"}) {
+		!slices.Equal(host.ExcludeGroups, []string{"US | Adult", "XXX"}) ||
+		!slices.Equal(host.IncludeChannels, []string{"ABCWBAY.us"}) || host.ExcludeChannels == nil {
 		t.Fatalf("stock save lost the Deadfin fields: %#v", host)
 	}
 	// A plain upstream document has no Deadfin elements.
@@ -254,7 +256,8 @@ func TestLiveTvDeadfinTunerFieldsKeptAcrossStockSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(plain), "SkipVodEntries") || strings.Contains(string(plain), "PlaylistRefreshMinutes") ||
-		strings.Contains(string(plain), "StreamOpenIntervalMs") || strings.Contains(string(plain), "Groups") {
+		strings.Contains(string(plain), "StreamOpenIntervalMs") || strings.Contains(string(plain), "Groups") ||
+		strings.Contains(string(plain), "Channels") {
 		t.Fatalf("unset Deadfin fields were written: %s", plain)
 	}
 }

@@ -55,6 +55,8 @@ func newSearchHintsFixture(t *testing.T) searchHintsFixture {
 	f.seriesThumb, f.seriesBackdrop, f.episodePrimary = "series-thumb.jpg", "series-backdrop.jpg", "episode.jpg"
 	one, year, ticks := 1, 2023, int64(15_000_000_000)
 	ended := item.SeriesStatusEnded
+	channel := id(61)
+	airStart, airEnd := time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC), time.Date(2026, 11, 26, 4, 0, 0, 0, time.UTC)
 	values := []item.Item{
 		{ID: root, Kind: item.KindAggregateFolder, IsFolder: true, Name: name("root")},
 		{ID: f.movies, Kind: item.KindCollectionFolder, IsFolder: true, ParentID: &root, Name: name("Frieren Movies")},
@@ -74,6 +76,8 @@ func newSearchHintsFixture(t *testing.T) searchHintsFixture {
 		{ID: f.anime, Kind: item.KindSeries, IsFolder: true, ParentID: &f.shows, Name: name("Attack on Titan"), SortName: name("attack on titan"), ProviderIDs: anilistProviderIDs("16498")},
 		{ID: id(60), Kind: item.KindUserView, IsFolder: true, SourceType: item.SourceTypeLiveTV, Name: name("Live TV")},
 		{ID: id(61), Kind: item.KindLiveTvChannel, ParentID: &liveTv, SourceType: item.SourceTypeLiveTV, Name: name("FR | France 2"), SortName: name("fr france 2")},
+		{ID: id(62), Kind: item.KindLiveTvProgram, ParentID: &liveTv, ChannelID: &channel, SourceType: item.SourceTypeLiveTV, Name: name("Packers at Lions"), SortName: name("packers at lions"),
+			StartDate: &airStart, EndDate: &airEnd},
 	}
 	for _, value := range values {
 		if err := items.Upsert(t.Context(), value); err != nil {
@@ -276,5 +280,38 @@ func TestSearchHintsLiveTvChannelKind(t *testing.T) {
 	body := f.get(t, f.admin, "/Items?userId="+f.admin.String()+"&includeItemTypes=TvChannel&recursive=true", http.StatusOK).Body.Bytes()
 	if err := json.Unmarshal(body, &page); err != nil || page.TotalRecordCount != 1 || len(page.Items) != 1 || page.Items[0].ID != channel || page.Items[0].Type != "TvChannel" {
 		t.Fatalf("/Items includeItemTypes=TvChannel = %s (%v)", body, err)
+	}
+}
+
+// A guide programme hint carries its air time and channel
+// (SearchController.GetSearchHintResult: case LiveTvProgram sets StartDate).
+// Regression for #922: the hint switch matched Program, not the stored
+// LiveTvProgram kind, so StartDate was never set.
+func TestSearchHintsLiveTvProgramStartDate(t *testing.T) {
+	f := newSearchHintsFixture(t)
+	program, channel := itemNamesUUID(t, 962), itemNamesUUID(t, 961)
+	wantStart, wantEnd := time.Date(2026, 11, 26, 1, 0, 0, 0, time.UTC), time.Date(2026, 11, 26, 4, 0, 0, 0, time.UTC)
+	for _, path := range []string{
+		"/Search/Hints?searchTerm=packers",
+		"/Search/Hints?searchTerm=packers&includeItemTypes=LiveTvProgram",
+		"/Search/Hints?searchTerm=packers&includeItemTypes=TvProgram",
+	} {
+		result := f.hints(t, f.admin, path)
+		if len(result.SearchHints) != 1 {
+			t.Fatalf("%s = %+v, want the programme", path, result.SearchHints)
+		}
+		hint := result.SearchHints[0]
+		if hint.ID != program || hint.Type != "Program" {
+			t.Fatalf("%s hint = %+v, want the programme with Type Program", path, hint)
+		}
+		if hint.StartDate == nil || !hint.StartDate.Equal(wantStart) {
+			t.Fatalf("%s StartDate = %v, want %v", path, hint.StartDate, wantStart)
+		}
+		if hint.EndDate == nil || !hint.EndDate.Equal(wantEnd) {
+			t.Fatalf("%s EndDate = %v, want %v", path, hint.EndDate, wantEnd)
+		}
+		if hint.ChannelID == nil || *hint.ChannelID != channel || hint.ChannelName == nil || *hint.ChannelName != "FR | France 2" {
+			t.Fatalf("%s channel = %v %v, want the France 2 channel", path, hint.ChannelID, hint.ChannelName)
+		}
 	}
 }

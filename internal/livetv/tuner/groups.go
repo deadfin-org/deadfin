@@ -14,26 +14,52 @@ type GroupCount struct {
 	Count int
 }
 
-// FilterGroups applies a tuner's IncludeGroups and ExcludeGroups to its
-// channels (D-91). Group names match after trimming, ignoring case. With
-// no lists it returns channels unchanged.
+// FilterGroups applies a tuner's group and channel filters to its channels
+// (D-91). IncludeGroups and ExcludeGroups match the group-title;
+// IncludeChannels and ExcludeChannels match the tvg-id or the name. All
+// names match after trimming, ignoring case. A channel list wins over a
+// group list: a channel in IncludeChannels is kept even when its group is
+// not included or is excluded, and a channel in ExcludeChannels is always
+// dropped. When IncludeGroups or IncludeChannels is not empty, only
+// included channels are kept. With no lists it returns channels unchanged.
 func FilterGroups(tuner config.TunerHostInfo, channels []Channel) []Channel {
 	include, exclude := groupSet(tuner.IncludeGroups), groupSet(tuner.ExcludeGroups)
-	if len(include) == 0 && len(exclude) == 0 {
+	includeChannels, excludeChannels := groupSet(tuner.IncludeChannels), groupSet(tuner.ExcludeChannels)
+	if len(include) == 0 && len(exclude) == 0 && len(includeChannels) == 0 && len(excludeChannels) == 0 {
 		return channels
 	}
 	out := make([]Channel, 0, len(channels))
 	for _, channel := range channels {
-		key := groupKey(channel.Group)
-		if _, ok := include[key]; len(include) > 0 && !ok {
+		if listed(excludeChannels, channel) {
 			continue
 		}
-		if _, ok := exclude[key]; ok {
-			continue
+		if !listed(includeChannels, channel) {
+			key := groupKey(channel.Group)
+			if _, ok := include[key]; (len(include) > 0 || len(includeChannels) > 0) && !ok {
+				continue
+			}
+			if _, ok := exclude[key]; ok {
+				continue
+			}
 		}
 		out = append(out, channel)
 	}
 	return out
+}
+
+// listed reports whether set holds the channel's tvg-id or name.
+func listed(set map[string]struct{}, channel Channel) bool {
+	if len(set) == 0 {
+		return false
+	}
+	for _, name := range []string{channel.TunerChannelID, channel.Name} {
+		if key := groupKey(name); key != "" {
+			if _, ok := set[key]; ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // CountGroups counts channels per group-title, in playlist order of each

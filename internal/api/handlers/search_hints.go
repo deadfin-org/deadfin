@@ -290,7 +290,9 @@ func (h itemHandler) searchHintPage(ctx context.Context, values []item.Item, use
 			// IHasSeries.
 			series := projected.SeriesName
 			hint.Series = &series
-		case item.KindProgram:
+		case item.KindLiveTvProgram, item.KindTvProgram:
+			// LiveTvProgram. Guide rows are stored as LiveTvProgram;
+			// TvProgram names the same rows (ItemTypeLookup).
 			hint.StartDate = value.StartDate
 		case item.KindSeries:
 			if value.SeriesStatus != nil {
