@@ -165,6 +165,12 @@ type UserPolicy struct {
 	// sees a Live TV channel only if a playlist the user can see links it.
 	// Absent is false. A policy save that omits it keeps the stored value.
 	LimitLiveTvToSharedLists *bool `json:"LimitLiveTvToSharedLists,omitempty"`
+	// DisableWatchHistory is Deadfin-only (D-134): when true, the user's
+	// playback reports write no user data (resume position, play count,
+	// LastPlayedDate, Played) and do not scrobble. Explicit marks still
+	// persist. Absent is false. A policy save that omits it keeps the stored
+	// value.
+	DisableWatchHistory *bool `json:"DisableWatchHistory,omitempty"`
 }
 
 // DecodeUserPolicy validates a persisted UserPolicy document before decoding it

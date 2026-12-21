@@ -151,6 +151,13 @@ func (service *Service) Start(ctx context.Context, actor Actor, report Report) e
 	service.sessions.SetPlaybackRuntime(actor.Target, facts.runTimeTicks)
 
 	for _, userID := range sessionUsers(snapshot) {
+		user, err := service.historyUser(ctx, userID)
+		if err != nil && !store.IsNotFound(err) {
+			return err
+		}
+		if !user.recordsWatchHistory {
+			continue
+		}
 		lease := service.sessions.NewPlaybackReportCommitLease(actor.Target, revision)
 		now := service.clock.Now()
 		_, committed, err := service.items.MutateUserDataForItemGuarded(ctx, userID, facts.id, func(data *store.UserData) error {
@@ -208,11 +215,18 @@ func (service *Service) Progress(ctx context.Context, actor Actor, report Report
 	}
 
 	for _, userID := range sessionUsers(snapshot) {
-		lease := service.sessions.NewPlaybackReportCommitLease(actor.Target, revision)
-		preferences, err := service.selectionPreferences(ctx, userID)
+		user, err := service.historyUser(ctx, userID)
 		if err != nil {
 			return err
 		}
+		if !user.recordsWatchHistory {
+			continue
+		}
+		preferences, err := user.selectionPreferences()
+		if err != nil {
+			return err
+		}
+		lease := service.sessions.NewPlaybackReportCommitLease(actor.Target, revision)
 		_, committed, err := service.items.MutateUserDataForItemAndVersionsGuarded(ctx, userID, facts.id, facts.versionIDs, func(data *store.UserData) (bool, error) {
 			complete := false
 			if report.PositionTicks != nil {
@@ -274,6 +288,13 @@ func (service *Service) Stop(ctx context.Context, actor Actor, report Report) er
 		return err
 	}
 	for _, userID := range sessionUsers(snapshot) {
+		user, err := service.historyUser(ctx, userID)
+		if err != nil && !store.IsNotFound(err) {
+			return err
+		}
+		if !user.recordsWatchHistory {
+			continue
+		}
 		lease := service.sessions.NewPlaybackReportCommitLease(actor.Target, revision)
 		_, committed, err := service.items.MutateUserDataForItemAndVersionsGuarded(ctx, userID, facts.id, facts.versionIDs, func(data *store.UserData) (bool, error) {
 			if report.PositionTicks == nil {
@@ -460,11 +481,43 @@ func (service *Service) resumeSettings() ResumeSettings {
 	}
 }
 
-func (service *Service) selectionPreferences(ctx context.Context, userID dto.UUID) (dto.UserConfiguration, error) {
+// playbackUser is the part of a session user that decides what a playback
+// report persists for that user.
+type playbackUser struct {
+	store.User
+	recordsWatchHistory bool
+}
+
+// historyUser reads a session user. A user with the Deadfin-only policy
+// DisableWatchHistory (D-134) gets no user-data write from a playback report:
+// the live session, the activity log and the reply do not change. For a user
+// that does not exist, it returns the not-found error with
+// recordsWatchHistory true, so a caller can keep the upstream behavior.
+func (service *Service) historyUser(ctx context.Context, userID dto.UUID) (playbackUser, error) {
 	user, err := service.users.Get(ctx, userID)
 	if err != nil {
-		return dto.UserConfiguration{}, err
+		return playbackUser{User: store.User{ID: userID}, recordsWatchHistory: true}, err
 	}
+	return playbackUser{User: user, recordsWatchHistory: RecordsWatchHistory(user)}, nil
+}
+
+// RecordsWatchHistory reports whether playback reports write user data for
+// user. It is false only when the stored policy sets DisableWatchHistory
+// (D-134). A policy that does not decode records history.
+func RecordsWatchHistory(user store.User) bool {
+	if len(user.Policy) == 0 {
+		return true
+	}
+	var policy struct {
+		DisableWatchHistory *bool `json:"DisableWatchHistory"`
+	}
+	if json.Unmarshal(user.Policy, &policy) != nil || policy.DisableWatchHistory == nil {
+		return true
+	}
+	return !*policy.DisableWatchHistory
+}
+
+func (user playbackUser) selectionPreferences() (dto.UserConfiguration, error) {
 	configuration := dto.DefaultUserConfiguration()
 	if len(user.Configuration) == 0 {
 		return configuration, nil

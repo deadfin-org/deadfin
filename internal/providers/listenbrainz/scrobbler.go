@@ -14,6 +14,7 @@ import (
 	"github.com/deadfin-org/deadfin/internal/dto"
 	"github.com/deadfin-org/deadfin/internal/item"
 	"github.com/deadfin-org/deadfin/internal/playstate"
+	"github.com/deadfin-org/deadfin/internal/store"
 )
 
 const (
@@ -25,11 +26,20 @@ type ItemReader interface {
 	Get(context.Context, dto.UUID) (item.Item, error)
 }
 
+// UserReader supplies the stored user whose policy decides whether a
+// playback is scrobbled (D-134).
+type UserReader interface {
+	Get(context.Context, dto.UUID) (store.User, error)
+}
+
 type ErrorHandler func(error)
 
 type ScrobblerOptions struct {
-	Client           *Client
-	Items            ItemReader
+	Client *Client
+	Items  ItemReader
+	// Users, when set, skips the playbacks of a user whose policy sets
+	// DisableWatchHistory (D-134).
+	Users            UserReader
 	Clock            clock.Clock
 	SubmitPlayingNow bool
 	QueueSize        int
@@ -42,6 +52,7 @@ type ScrobblerOptions struct {
 type Scrobbler struct {
 	client           *Client
 	items            ItemReader
+	users            UserReader
 	clock            clock.Clock
 	submitPlayingNow bool
 	onError          ErrorHandler
@@ -91,6 +102,7 @@ func NewScrobbler(options ScrobblerOptions) *Scrobbler {
 	scrobbler := &Scrobbler{
 		client:           options.Client,
 		items:            options.Items,
+		users:            options.Users,
 		clock:            options.Clock,
 		submitPlayingNow: options.SubmitPlayingNow,
 		onError:          options.OnError,
@@ -185,6 +197,10 @@ func (scrobbler *Scrobbler) process(records map[string]playbackRecord, event pla
 	key := event.actor.Target.ID
 	switch event.kind {
 	case playbackStarted:
+		if !scrobbler.recordsWatchHistory(event.actor.UserID) {
+			delete(records, key)
+			return
+		}
 		value, err := scrobbler.items.Get(scrobbler.ctx, event.report.ItemID)
 		if err != nil {
 			scrobbler.reportError(err)
@@ -238,6 +254,19 @@ func (scrobbler *Scrobbler) process(records map[string]playbackRecord, event pla
 		}
 		delete(records, key)
 	}
+}
+
+// recordsWatchHistory reports whether the user's playbacks are scrobbled. A
+// user that cannot be read is scrobbled, as before D-134.
+func (scrobbler *Scrobbler) recordsWatchHistory(userID dto.UUID) bool {
+	if scrobbler.users == nil {
+		return true
+	}
+	user, err := scrobbler.users.Get(scrobbler.ctx, userID)
+	if err != nil {
+		return true
+	}
+	return playstate.RecordsWatchHistory(user)
 }
 
 func samePlayback(record playbackRecord, event playbackEvent) bool {

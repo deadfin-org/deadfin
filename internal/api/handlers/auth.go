@@ -544,8 +544,10 @@ func (h authHandler) projectUser(v user.UserDTO) dto.UserDto {
 	_ = dto.DecodeUserPolicy(v.Policy, &p)
 	_ = json.Unmarshal(v.Configuration, &c)
 	autoLogin := false
-	hasPassword := true
-	hasConfiguredPassword := true
+	// Pinned UserDto leaves both flags at their obsolete default true; Deadfin
+	// reports whether a password is stored, as Jellyfin 10.8 did (D-132).
+	hasPassword := v.HasPassword
+	hasConfiguredPassword := v.HasPassword
 	hasConfiguredEasyPassword := false
 	projected := dto.UserDto{
 		ID:                        v.ID,

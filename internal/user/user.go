@@ -101,6 +101,9 @@ type UserDTO struct {
 	Configuration    json.RawMessage
 	LastLoginDate    *time.Time
 	LastActivityDate *time.Time
+	// HasPassword is true when the user has a stored password hash. A user
+	// with no hash signs in with an empty password (D-132).
+	HasPassword bool
 }
 
 // PasswordUpdate describes a user credential change. Reset clears a
@@ -464,7 +467,7 @@ func (s *Service) UpdatePolicy(ctx context.Context, userID dto.UUID, document js
 
 // keepDeadfinPolicyFields copies each Deadfin-only UserPolicy member of
 // previous that document omits into document. Stock clients do not send
-// these members, so their saves keep the stored values (D-105).
+// these members, so their saves keep the stored values (D-105, D-134).
 func keepDeadfinPolicyFields(previous, document json.RawMessage) (json.RawMessage, error) {
 	if len(previous) == 0 {
 		return document, nil
@@ -478,7 +481,7 @@ func keepDeadfinPolicyFields(previous, document json.RawMessage) (json.RawMessag
 		return nil, err
 	}
 	changed := false
-	for _, name := range []string{"LimitLiveTvToSharedLists"} {
+	for _, name := range []string{"LimitLiveTvToSharedLists", "DisableWatchHistory"} {
 		value, ok := stored[name]
 		if _, sent := next[name]; ok && !sent {
 			next[name] = value
@@ -915,6 +918,7 @@ func userDTO(user store.User) UserDTO {
 		Configuration:    json.RawMessage(user.Configuration),
 		LastLoginDate:    user.LastLoginDate,
 		LastActivityDate: user.LastActivityDate,
+		HasPassword:      user.PasswordHash != "",
 	}
 }
 

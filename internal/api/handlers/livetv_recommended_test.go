@@ -85,7 +85,12 @@ func runLiveTvRecommendedRanking(t *testing.T, stores store.Stores) {
 	xmltv.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n<tv>\n")
 	for index, programme := range programmes {
 		id := fmt.Sprintf("ch%03d", index)
-		fmt.Fprintf(&playlist, "#EXTINF:-1 tvg-id=%q tvg-chno=\"%d\",%s\nhttp://127.0.0.1:1/%s\n", id, index+1, programme.name, id)
+		logo := ""
+		if programme.name == "favorite" {
+			// One channel logo for the ChannelPrimaryImageTag checks.
+			logo = ` tvg-logo="http://127.0.0.1:1/logos/favorite.png"`
+		}
+		fmt.Fprintf(&playlist, "#EXTINF:-1 tvg-id=%q tvg-chno=\"%d\"%s,%s\nhttp://127.0.0.1:1/%s\n", id, index+1, logo, programme.name, id)
 		fmt.Fprintf(&xmltv, " <channel id=%q><display-name>%s</display-name></channel>\n", id, programme.name)
 		fmt.Fprintf(&xmltv, " <programme start=%q stop=%q channel=%q><title>%s</title>%s</programme>\n",
 			programme.start.Format("20060102150405 -0700"), programme.stop.Format("20060102150405 -0700"), id, programme.name, programme.extra)
@@ -138,10 +143,10 @@ func runLiveTvRecommendedRanking(t *testing.T, stores store.Stores) {
 		}
 	}
 
-	recommended := func(t *testing.T, limit int) dto.QueryResult[dto.BaseItemDto] {
+	get := func(t *testing.T, target string) dto.QueryResult[dto.BaseItemDto] {
 		t.Helper()
 		record := httptest.NewRecorder()
-		request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/LiveTv/Programs/Recommended?isAiring=true&limit=%d", limit), nil)
+		request := httptest.NewRequest(http.MethodGet, target, nil)
 		request.Header.Set("X-Item-Access-Actor", admin.ID.String())
 		rt.ServeHTTP(record, request)
 		if record.Code != http.StatusOK {
@@ -152,6 +157,10 @@ func runLiveTvRecommendedRanking(t *testing.T, stores store.Stores) {
 			t.Fatal(err)
 		}
 		return page
+	}
+	recommended := func(t *testing.T, limit int) dto.QueryResult[dto.BaseItemDto] {
+		t.Helper()
+		return get(t, fmt.Sprintf("/LiveTv/Programs/Recommended?isAiring=true&limit=%d", limit))
 	}
 	names := func(page dto.QueryResult[dto.BaseItemDto]) []string {
 		out := make([]string, 0, len(page.Items))
@@ -192,6 +201,65 @@ func runLiveTvRecommendedRanking(t *testing.T, stores store.Stores) {
 		gotAll := names(all)
 		if all.TotalRecordCount != 207 || gotAll[len(gotAll)-2] != "repeat" || gotAll[len(gotAll)-1] != "disliked" {
 			t.Fatalf("total %d tail %q", all.TotalRecordCount, gotAll[len(gotAll)-3:])
+		}
+	})
+
+	// D-133: startIndex pages the ranking of every airing programme, and
+	// TotalRecordCount is the number of airing programmes.
+	t.Run("startIndex pages every airing programme", func(t *testing.T) {
+		want := names(recommended(t, 300))
+		if len(want) != 207 {
+			t.Fatalf("%d airing programmes, want 207", len(want))
+		}
+		var got []string
+		for start := 0; start < 250; start += 50 {
+			page := get(t, fmt.Sprintf("/LiveTv/Programs/Recommended?isAiring=true&limit=50&startIndex=%d", start))
+			if page.TotalRecordCount != 207 || page.StartIndex != start {
+				t.Fatalf("startIndex %d: total %d start %d, want 207 %d", start, page.TotalRecordCount, page.StartIndex, start)
+			}
+			got = append(got, names(page)...)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("paged names %q, want %q", got, want)
+		}
+		if page := get(t, "/LiveTv/Programs/Recommended?isAiring=true&limit=50&startIndex=500"); len(page.Items) != 0 || page.TotalRecordCount != 207 {
+			t.Fatalf("past the end: %d items, total %d", len(page.Items), page.TotalRecordCount)
+		}
+	})
+
+	// D-133: ChannelInfo also sets ChannelPrimaryImageTag, on every
+	// programme read. A channel without a Primary image has no tag.
+	t.Run("ChannelInfo sets ChannelPrimaryImageTag", func(t *testing.T) {
+		for _, target := range []string{
+			"/LiveTv/Programs/Recommended?isAiring=true&limit=50&startIndex=0&fields=ChannelInfo",
+			"/LiveTv/Programs?isAiring=true&fields=ChannelInfo",
+			"/LiveTv/Programs?isAiring=true&fields=ChannelImage",
+		} {
+			page := get(t, target)
+			tagged := 0
+			for _, value := range page.Items {
+				want := ""
+				if value.Name == "favorite" {
+					want = "favorite.png"
+				}
+				if value.ChannelPrimaryImageTag != want {
+					t.Fatalf("%s: %s ChannelPrimaryImageTag %q, want %q", target, value.Name, value.ChannelPrimaryImageTag, want)
+				}
+				if value.ChannelName != value.Name {
+					t.Fatalf("%s: %s ChannelName %q", target, value.Name, value.ChannelName)
+				}
+				if want != "" {
+					tagged++
+				}
+			}
+			if tagged != 1 {
+				t.Fatalf("%s: %d tagged programmes, want 1", target, tagged)
+			}
+		}
+		for _, value := range get(t, "/LiveTv/Programs?isAiring=true").Items {
+			if value.ChannelPrimaryImageTag != "" || value.ChannelName != "" {
+				t.Fatalf("no fields: %s ChannelPrimaryImageTag %q ChannelName %q", value.Name, value.ChannelPrimaryImageTag, value.ChannelName)
+			}
 		}
 	})
 }

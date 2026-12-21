@@ -24,6 +24,7 @@ import (
 	"github.com/deadfin-org/deadfin/internal/playstate"
 	"github.com/deadfin-org/deadfin/internal/providers/listenbrainz"
 	"github.com/deadfin-org/deadfin/internal/session"
+	"github.com/deadfin-org/deadfin/internal/store"
 )
 
 type cassetteInteraction struct {
@@ -321,6 +322,64 @@ func TestScrobblerThresholdStopAndMediaEligibility(t *testing.T) {
 			}
 			flushScrobbler(t, scrobbler)
 			cassette.assertConsumed(t)
+		})
+	}
+}
+
+type userReader map[dto.UUID]store.User
+
+func (users userReader) Get(_ context.Context, id dto.UUID) (store.User, error) {
+	user, found := users[id]
+	if !found {
+		return store.User{}, fmt.Errorf("unexpected user %s", id)
+	}
+	return user, nil
+}
+
+// A user whose policy sets DisableWatchHistory is not scrobbled (D-134). The
+// cassette is empty, so any submission is reported as an error; the user
+// without the policy shows that the playback would submit.
+func TestScrobblerSkipsUserWithWatchHistoryDisabled(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy string
+		submit bool
+	}{
+		{name: "watch history disabled", policy: `{"DisableWatchHistory":true}`},
+		{name: "watch history explicitly enabled", policy: `{"DisableWatchHistory":false}`, submit: true},
+		{name: "no Deadfin policy field", policy: `{"IsHidden":true}`, submit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cassette := &sequenceCassette{}
+			config := listenbrainz.DefaultConfig()
+			config.Token = "cassette-token"
+			track := cassetteTrack(t)
+			userID := dto.UUID{0x47}
+			failures := &errorCollector{}
+			fakeClock := clock.NewFake(time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC))
+			scrobbler := listenbrainz.NewScrobbler(listenbrainz.ScrobblerOptions{
+				Client:           listenbrainz.NewClient(listenbrainz.ClientOptions{Doer: cassette, Config: config}),
+				Items:            itemReader{item: track},
+				Users:            userReader{userID: {ID: userID, Policy: []byte(tc.policy)}},
+				Clock:            fakeClock,
+				SubmitPlayingNow: true,
+				OnError:          failures.add,
+			})
+			t.Cleanup(func() { closeScrobbler(t, scrobbler) })
+			application := listenbrainz.Wrap(&fakeApplication{}, scrobbler)
+			actor := playstate.Actor{UserID: userID, Target: session.Target{ID: "guest", Generation: 1}}
+			if err := application.Start(t.Context(), actor, playstate.Report{PlaybackState: session.PlaybackState{ItemID: track.ID}}); err != nil {
+				t.Fatal(err)
+			}
+			fakeClock.Advance(5 * time.Minute)
+			stop := playstate.Report{PlaybackState: session.PlaybackState{ItemID: track.ID, PositionTicks: ticksPointer(5 * time.Minute)}}
+			if err := application.Stop(t.Context(), actor, stop); err != nil {
+				t.Fatal(err)
+			}
+			flushScrobbler(t, scrobbler)
+			if got := len(failures.snapshot()) != 0; got != tc.submit {
+				t.Fatalf("submission attempted = %v, want %v (errors %v)", got, tc.submit, failures.snapshot())
+			}
 		})
 	}
 }

@@ -141,7 +141,7 @@ func TestUserPolicyPublishesEveryPinnedWireField(t *testing.T) {
 		"IsAdministrator": {}, "IsHidden": {}, "EnableCollectionManagement": {}, "EnableSubtitleManagement": {}, "EnableLyricManagement": {}, "IsDisabled": {}, "MaxParentalRating": {}, "MaxParentalSubRating": {}, "BlockedTags": {}, "AllowedTags": {}, "EnableUserPreferenceAccess": {}, "AccessSchedules": {}, "BlockUnratedItems": {}, "EnableRemoteControlOfOtherUsers": {}, "EnableSharedDeviceControl": {}, "EnableRemoteAccess": {}, "EnableLiveTvManagement": {}, "EnableLiveTvAccess": {}, "EnableMediaPlayback": {}, "EnableAudioPlaybackTranscoding": {}, "EnableVideoPlaybackTranscoding": {}, "EnablePlaybackRemuxing": {}, "ForceRemoteSourceTranscoding": {}, "EnableContentDeletion": {}, "EnableContentDeletionFromFolders": {}, "EnableContentDownloading": {}, "EnableSyncTranscoding": {}, "EnableMediaConversion": {}, "EnabledDevices": {}, "EnableAllDevices": {}, "EnabledChannels": {}, "EnableAllChannels": {}, "EnabledFolders": {}, "EnableAllFolders": {}, "InvalidLoginAttemptCount": {}, "LoginAttemptsBeforeLockout": {}, "MaxActiveSessions": {}, "EnablePublicSharing": {}, "BlockedMediaFolders": {}, "BlockedChannels": {}, "RemoteClientBitrateLimit": {}, "AuthenticationProviderId": {}, "PasswordResetProviderId": {}, "SyncPlayAccess": {},
 	}
 	// Deadfin-only fields, each with its divergence row.
-	for _, name := range []string{"LimitLiveTvToSharedLists"} { // D-105
+	for _, name := range []string{"LimitLiveTvToSharedLists", "DisableWatchHistory"} { // D-105, D-134
 		want[name] = struct{}{}
 	}
 	typ := reflect.TypeOf(dto.UserPolicy{})

@@ -441,7 +441,8 @@ type liveTvRecommendedRequest struct {
 // recommended ports GetRecommendedPrograms and
 // LiveTvManager.GetRecommendedProgramsAsync (LiveTvController.cs:694-738,
 // LiveTvManager.cs:272-338). A request that is not for airing programmes is
-// a GetPrograms request.
+// a GetPrograms request. An airing request with startIndex pages all airing
+// programmes (D-133).
 func (h liveTvReadHandler) recommended(w http.ResponseWriter, r *http.Request) {
 	if !h.reads.enabled() {
 		_ = render.JSON(w, r, http.StatusOK, dto.NewQueryResult[struct{}]())
@@ -482,7 +483,11 @@ func (h liveTvReadHandler) recommended(w http.ResponseWriter, r *http.Request) {
 	query.TopParentIDs = []dto.UUID{h.reads.Guide.FolderID()}
 	query.OrderBy = []store.ItemOrder{{SortBy: store.ItemSortByStartDate, SortOrder: store.SortOrderAscending}}
 	query.StartIndex, query.Limit = nil, nil
-	if request.Limit != nil && *request.Limit > 0 {
+	// D-133: a request with startIndex pages the ranking of every airing
+	// programme. Without startIndex the pool is the first Max(limit*4, 200),
+	// as upstream reads it.
+	paged := request.StartIndex != nil
+	if !paged && request.Limit != nil && *request.Limit > 0 {
 		limit := max(*request.Limit*4, 200)
 		query.Limit = &limit
 	}
@@ -505,6 +510,9 @@ func (h liveTvReadHandler) recommended(w http.ResponseWriter, r *http.Request) {
 		}
 		return scores[ordered[i].ID] > scores[ordered[j].ID]
 	})
+	if paged {
+		ordered = ordered[min(*request.StartIndex, len(ordered)):]
+	}
 	if request.Limit != nil && *request.Limit > 0 && len(ordered) > *request.Limit {
 		ordered = ordered[:*request.Limit]
 	}

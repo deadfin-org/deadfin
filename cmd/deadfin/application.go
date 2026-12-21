@@ -483,6 +483,7 @@ func newApplicationWithListen(ctx context.Context, programData, listen string, o
 	listenScrobbler = listenbrainz.NewScrobbler(listenbrainz.ScrobblerOptions{
 		Client:           listenBrainzClient,
 		Items:            items,
+		Users:            users,
 		Clock:            realClock,
 		SubmitPlayingNow: listenBrainzConfig.SubmitPlayingNow,
 		OnError: func(err error) {

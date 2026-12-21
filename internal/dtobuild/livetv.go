@@ -49,7 +49,8 @@ func (b *Builder) projectLiveTv(ctx context.Context, values []item.Item, results
 }
 
 // projectPrograms ports AddInfoToProgramDto. The DTO flags are bool? and the
-// source ORs a bool into them, so a false flag stays null.
+// source ORs a bool into them, so a false flag stays null. ChannelInfo sets
+// ChannelPrimaryImageTag as ChannelImage does (D-133).
 func (b *Builder) projectPrograms(ctx context.Context, values []item.Item, results []dto.BaseItemDto, indexes []int, options store.ItemQueryDTOOptions) error {
 	hasChannelInfo := hasField(options.Fields, "ChannelInfo")
 	hasChannelImage := hasField(options.Fields, "ChannelImage")
@@ -104,9 +105,9 @@ func (b *Builder) projectPrograms(ctx context.Context, values []item.Item, resul
 		result.ChannelName = dereference(channel.Name)
 		result.MediaType = dto.MediaType(item.MediaTypeOf(channel).String())
 		result.ChannelNumber = channelNumber(channel)
-		if hasChannelImage {
-			result.ChannelPrimaryImageTag = primaryImageTag(channel)
-		}
+		// D-133: ChannelInfo also asks for the channel's Primary tag;
+		// upstream sets it only for ChannelImage.
+		result.ChannelPrimaryImageTag = primaryImageTag(channel)
 	}
 	return nil
 }

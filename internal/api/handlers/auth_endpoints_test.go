@@ -791,95 +791,146 @@ func TestUsersListBindsNullableVisibilityFiltersAcrossProfiles(t *testing.T) {
 	}
 }
 
-// UserDto's obsolete password fields are still public wire contract fields.
-// Every endpoint that projects a user must emit the source-compatible values.
-func TestUserDTOProjectsSourcePasswordFlagsAcrossReadAndLoginEndpoints(t *testing.T) {
+// UserDto's password fields report whether the user has a stored password
+// (D-132, #919). Every endpoint that projects a user must emit the same values,
+// and a user with no password must still sign in with an empty password.
+func TestUserDTOProjectsPasswordFlagsAcrossReadAndLoginEndpoints(t *testing.T) {
 	h := newP104Harness(t)
-	member := h.createUser(t, "Password flags", "member-password", json.RawMessage(`{"IsHidden":false,"IsDisabled":false}`), json.RawMessage(`{}`))
+	visible := json.RawMessage(`{"IsHidden":false,"IsDisabled":false}`)
+	member := h.createUser(t, "Password flags", "member-password", visible, json.RawMessage(`{}`))
+	passwordless := h.createUser(t, "No password", "", visible, json.RawMessage(`{}`))
+	// jfimport.importUsers writes the source hash as is; a Jellyfin user with a
+	// NULL password arrives with an empty hash.
+	imported, err := store.NewIdentity(h.stores).CreateUser(t.Context(), store.User{
+		ID: p104UUID(t, "5f0c1e8a-6b0e-4d55-9a37-0e1f6f3c2b19"), Name: "Imported", NormalizedName: user.NormalizeName("Imported"),
+		Policy: visible, Configuration: json.RawMessage(`{}`),
+	})
+	if err != nil {
+		t.Fatalf("create imported user: %v", err)
+	}
 	administrator := h.createUser(t, "Password administrator", "administrator-password", json.RawMessage(`{"IsAdministrator":true,"IsHidden":true,"IsDisabled":true}`), json.RawMessage(`{}`))
-	h.identities["member"] = auth.Identity{Authenticated: true, Token: "member-token", UserID: member.ID, DeviceID: "member-device", Client: "web"}
 	h.identities["administrator"] = auth.Identity{Authenticated: true, Administrator: true, Token: "administrator-token", UserID: administrator.ID, DeviceID: "administrator-device", Client: "web"}
 
-	for _, profile := range []struct {
-		name   string
-		accept string
-		camel  bool
+	for _, subject := range []struct {
+		user        store.User
+		password    string
+		hasPassword bool
 	}{
-		{name: "Pascal"},
-		{name: "CamelCase", accept: `application/json; profile="CamelCase"`, camel: true},
+		{user: member, password: "member-password", hasPassword: true},
+		{user: passwordless, hasPassword: false},
+		{user: imported, hasPassword: false},
 	} {
-		for _, endpoint := range []struct {
+		actor := "subject-" + subject.user.ID.String()
+		h.identities[actor] = auth.Identity{Authenticated: true, Token: actor + "-token", UserID: subject.user.ID, DeviceID: actor + "-device", Client: "web"}
+		find := func(t *testing.T, path string, body []byte, camel bool) map[string]json.RawMessage {
+			t.Helper()
+			for _, value := range p104RawArray(t, body) {
+				projected := p104RawObject(t, value)
+				if p104String(t, projected[p104ProfileKey(camel, "Id", "id")]) == subject.user.ID.String() {
+					return projected
+				}
+			}
+			t.Fatalf("GET %s did not project user %q: %s", path, subject.user.ID, body)
+			return nil
+		}
+		loginBody, err := json.Marshal(map[string]string{"Username": subject.user.Name, "Pw": subject.password})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, profile := range []struct {
 			name   string
-			method string
-			path   string
-			body   string
-			actor  string
-			user   func(*testing.T, []byte, bool) map[string]json.RawMessage
+			accept string
+			camel  bool
 		}{
-			{
-				name:   "public",
-				method: http.MethodGet,
-				path:   "/Users/Public",
-				user: func(t *testing.T, body []byte, camel bool) map[string]json.RawMessage {
-					t.Helper()
-					for _, value := range p104RawArray(t, body) {
-						projected := p104RawObject(t, value)
-						if p104String(t, projected[p104ProfileKey(camel, "Id", "id")]) == member.ID.String() {
-							return projected
-						}
-					}
-					t.Fatalf("GET /Users/Public did not project user %q: %s", member.ID, body)
-					return nil
-				},
-			},
-			{
-				name:   "me",
-				method: http.MethodGet,
-				path:   "/Users/Me",
-				actor:  "member",
-				user: func(t *testing.T, body []byte, _ bool) map[string]json.RawMessage {
-					t.Helper()
-					return p104Object(t, body)
-				},
-			},
-			{
-				name:   "list",
-				method: http.MethodGet,
-				path:   "/Users",
-				actor:  "administrator",
-				user: func(t *testing.T, body []byte, camel bool) map[string]json.RawMessage {
-					t.Helper()
-					for _, value := range p104RawArray(t, body) {
-						projected := p104RawObject(t, value)
-						if p104String(t, projected[p104ProfileKey(camel, "Id", "id")]) == member.ID.String() {
-							return projected
-						}
-					}
-					t.Fatalf("GET /Users did not project user %q: %s", member.ID, body)
-					return nil
-				},
-			},
-			{
-				name:   "login",
-				method: http.MethodPost,
-				path:   "/Users/AuthenticateByName",
-				body:   `{"Username":"Password flags","Pw":"member-password"}`,
-				user: func(t *testing.T, body []byte, camel bool) map[string]json.RawMessage {
-					t.Helper()
-					return p104RawObject(t, p104Object(t, body)[p104ProfileKey(camel, "User", "user")])
-				},
-			},
+			{name: "Pascal"},
+			{name: "CamelCase", accept: `application/json; profile="CamelCase"`, camel: true},
 		} {
-			t.Run(profile.name+"/"+endpoint.name, func(t *testing.T) {
-				rec := p104Call(h.rt, endpoint.method, endpoint.path, endpoint.body, "application/json", profile.accept, endpoint.actor, p104MediaBrowserMetadata)
-				assertStatus(t, rec, http.StatusOK)
-				projected := endpoint.user(t, rec.Body.Bytes(), profile.camel)
-				assertJSONFields(t, projected, map[string]any{
-					p104ProfileKey(profile.camel, "HasPassword", "hasPassword"):                             true,
-					p104ProfileKey(profile.camel, "HasConfiguredPassword", "hasConfiguredPassword"):         true,
-					p104ProfileKey(profile.camel, "HasConfiguredEasyPassword", "hasConfiguredEasyPassword"): false,
+			for _, endpoint := range []struct {
+				name   string
+				method string
+				path   string
+				body   string
+				actor  string
+				user   func(*testing.T, []byte, bool) map[string]json.RawMessage
+			}{
+				{
+					name:   "public",
+					method: http.MethodGet,
+					path:   "/Users/Public",
+					user: func(t *testing.T, body []byte, camel bool) map[string]json.RawMessage {
+						t.Helper()
+						return find(t, "/Users/Public", body, camel)
+					},
+				},
+				{
+					name:   "me",
+					method: http.MethodGet,
+					path:   "/Users/Me",
+					actor:  actor,
+					user: func(t *testing.T, body []byte, _ bool) map[string]json.RawMessage {
+						t.Helper()
+						return p104Object(t, body)
+					},
+				},
+				{
+					name:   "by-id",
+					method: http.MethodGet,
+					path:   "/Users/" + subject.user.ID.Dashed(),
+					actor:  "administrator",
+					user: func(t *testing.T, body []byte, _ bool) map[string]json.RawMessage {
+						t.Helper()
+						return p104Object(t, body)
+					},
+				},
+				{
+					name:   "list",
+					method: http.MethodGet,
+					path:   "/Users",
+					actor:  "administrator",
+					user: func(t *testing.T, body []byte, camel bool) map[string]json.RawMessage {
+						t.Helper()
+						return find(t, "/Users", body, camel)
+					},
+				},
+				{
+					name:   "login",
+					method: http.MethodPost,
+					path:   "/Users/AuthenticateByName",
+					body:   string(loginBody),
+					user: func(t *testing.T, body []byte, camel bool) map[string]json.RawMessage {
+						t.Helper()
+						return p104RawObject(t, p104Object(t, body)[p104ProfileKey(camel, "User", "user")])
+					},
+				},
+			} {
+				t.Run(subject.user.Name+"/"+profile.name+"/"+endpoint.name, func(t *testing.T) {
+					rec := p104Call(h.rt, endpoint.method, endpoint.path, endpoint.body, "application/json", profile.accept, endpoint.actor, p104MediaBrowserMetadata)
+					assertStatus(t, rec, http.StatusOK)
+					projected := endpoint.user(t, rec.Body.Bytes(), profile.camel)
+					assertJSONFields(t, projected, map[string]any{
+						p104ProfileKey(profile.camel, "HasPassword", "hasPassword"):                             subject.hasPassword,
+						p104ProfileKey(profile.camel, "HasConfiguredPassword", "hasConfiguredPassword"):         subject.hasPassword,
+						p104ProfileKey(profile.camel, "HasConfiguredEasyPassword", "hasConfiguredEasyPassword"): false,
+					})
 				})
-			})
+			}
+		}
+	}
+
+	// Sign-in is unchanged: a stored password still rejects an empty one, and
+	// a user with no password rejects a non-empty one.
+	for _, tc := range []struct{ name, password string }{
+		{name: member.Name, password: ""},
+		{name: passwordless.Name, password: "guess"},
+		{name: imported.Name, password: "guess"},
+	} {
+		body, err := json.Marshal(map[string]string{"Username": tc.name, "Pw": tc.password})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := p104Call(h.rt, http.MethodPost, "/Users/AuthenticateByName", string(body), "application/json", "", "", p104MediaBrowserMetadata)
+		if rec.Code == http.StatusOK {
+			t.Errorf("AuthenticateByName %q with password %q = 200, want rejection", tc.name, tc.password)
 		}
 	}
 }
