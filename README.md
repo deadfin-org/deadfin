@@ -57,12 +57,13 @@ Jellyfin server around while you try it.
 **Works today:** first-run setup, sign-in and QuickConnect, library scans
 with TMDb, TheAudioDB and AniList metadata, browsing and search, direct play,
 HLS transcoding, external and embedded subtitles (including burn-in), resume
-and played state, playlists and collections, music, trickplay previews, and
-the Jellyfin importer.
+and played state, playlists and collections, music, trickplay previews, the
+Jellyfin importer, Live TV from M3U tuners and XMLTV guides, and remote
+transcode workers.
 
-**Not available yet:** Live TV and DVR, SyncPlay, plugins, and DLNA. Some
-dashboard pages (devices, logs, NFO settings) show errors. Live TV and
-SyncPlay are on the [roadmap](ROADMAP.md).
+**Not available yet:** DVR, SyncPlay, plugins, and DLNA. Some dashboard
+pages (devices, logs, NFO settings) show errors. DVR and SyncPlay are on the
+[roadmap](ROADMAP.md).
 
 Where Deadfin behaves differently from Jellyfin on purpose, the difference is
 recorded in [docs/divergences.md](docs/divergences.md). The plain-language
@@ -276,12 +277,11 @@ the app's own requests (its device profile and URLs) were sent to Deadfin.
 — means no result yet. ❌ means the app ran and the step failed; the issue
 has the details. jellyfin-web 12.0 and deadfin-web were tested on
 v0.4.0-rc.4 and on `master` 594b37ca. deadfin-web resume starts at 0
-(deadfin-web#117). jellyfin-web mark played and favorite do not save
-(#938). Swiftfin tvOS 1.7.2 and Infuse were tested on v0.4.0-rc.4;
-Swiftfin plays Dolby Vision profile 7 remuxes and a 20 Mbit/s transcode on
-Apple TV. With two users signed in on one Apple TV, Now Playing is missing
-(#942). Versions, dates,
-limits and the test steps for every other client are in
+(deadfin-web#117). v0.4.0 fixes jellyfin-web mark played and favorite
+(#938), and Now Playing with two users signed in on one Apple TV (#942).
+Swiftfin tvOS 1.7.2 and Infuse were tested on v0.4.0-rc.4; Swiftfin plays
+Dolby Vision profile 7 remuxes and a 20 Mbit/s transcode on Apple TV.
+Versions, dates, limits and the test steps for every other client are in
 [docs/alpha/client-matrix.md](docs/alpha/client-matrix.md).
 Tested a client? Open a "Client compatibility report" issue.
 
