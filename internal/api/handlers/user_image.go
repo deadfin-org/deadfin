@@ -4,11 +4,13 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/deadfin-org/deadfin/internal/api/bind"
 	"github.com/deadfin-org/deadfin/internal/api/middleware"
 	"github.com/deadfin-org/deadfin/internal/api/router"
 	"github.com/deadfin-org/deadfin/internal/dto"
+	"github.com/go-chi/chi/v5"
 )
 
 // userImageQuery binds the GET/HEAD /UserImage parameter set. userId selects
@@ -39,6 +41,14 @@ func RegisterUserImage(rt *router.Router) {
 
 	rt.Handle(http.MethodGet, "/UserImage", router.Route{OperationID: "GetUserImage", Anonymous: true}, h)
 	rt.Handle(http.MethodHead, "/UserImage", router.Route{OperationID: "HeadUserImage", Anonymous: true}, h)
+
+	// Legacy user-scoped aliases. Upstream keeps them with
+	// [Obsolete("Kept for backwards compatibility")] and forwards the route
+	// userId, tag and format to GetUserImage; the image type and index only
+	// have to bind.
+	legacy := http.HandlerFunc(serveUserImageLegacy)
+	rt.Handle(http.MethodGet, "/Users/{userId}/Images/{imageType}", router.Route{OperationID: "SHADOW:GetUserImageLegacy", Anonymous: true}, legacy)
+	rt.Handle(http.MethodGet, "/Users/{userId}/Images/{imageType}/{imageIndex}", router.Route{OperationID: "SHADOW:GetUserImageByIndexLegacy", Anonymous: true}, legacy)
 }
 
 // serveUserImage answers GET/HEAD /UserImage. It matches stock behavior for a
@@ -51,9 +61,40 @@ func serveUserImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	serveUserImageFor(w, r, query.UserID)
+}
+
+// serveUserImageLegacy answers GET /Users/{userId}/Images/{imageType}[/{imageIndex}].
+// The route userId replaces the userId query parameter. An unknown image type
+// or a non-integer index fails model binding upstream and returns 400.
+func serveUserImageLegacy(w http.ResponseWriter, r *http.Request) {
+	var query userImageQuery
+	if err := bind.QueryRequest(r, &query); err != nil {
+		badRequest(w)
+		return
+	}
+	userID, err := dto.ParseUUID(chi.URLParam(r, "userId"))
+	if err != nil {
+		badRequest(w)
+		return
+	}
+	if _, ok := parseImageType(chi.URLParam(r, "imageType")); !ok {
+		badRequest(w)
+		return
+	}
+	if raw := chi.URLParam(r, "imageIndex"); raw != "" {
+		if _, err := strconv.ParseInt(raw, 10, 32); err != nil {
+			badRequest(w)
+			return
+		}
+	}
+	serveUserImageFor(w, r, &userID)
+}
+
+func serveUserImageFor(w http.ResponseWriter, r *http.Request, requested *dto.UUID) {
 	var effectiveID dto.UUID
-	if query.UserID != nil {
-		effectiveID = *query.UserID
+	if requested != nil {
+		effectiveID = *requested
 	} else if identity, ok := middleware.IdentityFromContext(r.Context()); ok && identity.Authenticated {
 		effectiveID = identity.UserID
 	}

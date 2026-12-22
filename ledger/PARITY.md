@@ -5,9 +5,9 @@ Edit `ledger/annotations.yaml` and `ledger/shadow-spec.yaml`, then run `make led
 
 ## Source
 
-- Deadfin revision: `d0325df5c7117a31078dff35ce9dff7ba52ec10b`
+- Deadfin revision: `bfde3301198a03f8dcd293431e3ff779704e6269`
 - Jellyfin pin: `b04614e18d2aeed8d3d3de920c381c6bd5b97bdb`
-- Route count: 345
+- Route count: 372
 - OpenAPI version: 12.0.0
 
 ## Swiftfin REST parity
@@ -44,7 +44,7 @@ These SDK conveniences are not counted in the REST parity fraction:
 | Genre | 0 | 2 | 0 | 0 | 0 | 2 |
 | HLS | 0 | 14 | 0 | 0 | 0 | 14 |
 | Image | 0 | 35 | 0 | 2 | 0 | 37 |
-| Images | 0 | 0 | 0 | 6 | 0 | 6 |
+| Images | 0 | 2 | 0 | 4 | 0 | 6 |
 | InstantMix | 0 | 0 | 0 | 8 | 0 | 8 |
 | ItemLookup | 0 | 11 | 0 | 0 | 0 | 11 |
 | ItemUpdate | 0 | 3 | 0 | 0 | 0 | 3 |
@@ -78,7 +78,7 @@ These SDK conveniences are not counted in the REST parity fraction:
 | Trailer | 0 | 0 | 0 | 1 | 0 | 1 |
 | TrickPlay | 0 | 2 | 0 | 0 | 0 | 2 |
 | User | 0 | 19 | 0 | 1 | 0 | 20 |
-| UserData | 0 | 5 | 0 | 11 | 0 | 16 |
+| UserData | 0 | 10 | 0 | 6 | 0 | 16 |
 | UserView | 0 | 2 | 0 | 0 | 0 | 2 |
 | UserViews | 0 | 2 | 0 | 0 | 0 | 2 |
 | Video | 0 | 6 | 0 | 2 | 0 | 8 |
@@ -267,8 +267,8 @@ These SDK conveniences are not counted in the REST parity fraction:
 |---|---|---|
 | SHADOW:DeleteUserImageByIndexLegacy | deferred | deferred: profile-image legacy path not implemented |
 | SHADOW:DeleteUserImageLegacy | deferred | deferred: profile-image legacy path not implemented |
-| SHADOW:GetUserImageByIndexLegacy | deferred | deferred: profile-image legacy path not implemented |
-| SHADOW:GetUserImageLegacy | deferred | deferred: profile-image legacy path not implemented |
+| SHADOW:GetUserImageByIndexLegacy | partial | — |
+| SHADOW:GetUserImageLegacy | partial | — |
 | SHADOW:PostUserImageByIndexLegacy | deferred | deferred: profile-image legacy path not implemented |
 | SHADOW:PostUserImageLegacy | deferred | deferred: profile-image legacy path not implemented |
 
@@ -720,11 +720,11 @@ These SDK conveniences are not counted in the REST parity fraction:
 | MarkUnplayedItem | partial | — |
 | SHADOW:DeleteUserItemRatingLegacy | deferred | deferred: user-data legacy write path not implemented |
 | SHADOW:GetItemUserDataLegacy | deferred | deferred: user-data legacy read path not implemented |
-| SHADOW:MarkFavoriteItemLegacy | deferred | deferred: user-data legacy write path not implemented |
-| SHADOW:MarkPlayedItemLegacy | deferred | deferred: user-data legacy write path not implemented |
-| SHADOW:MarkUnplayedItemLegacy | deferred | deferred: user-data legacy write path not implemented |
-| SHADOW:UnmarkFavoriteItemLegacy | deferred | deferred: user-data legacy write path not implemented |
-| SHADOW:UpdateItemUserDataLegacy | deferred | deferred: user-data legacy write path not implemented |
+| SHADOW:MarkFavoriteItemLegacy | partial | — |
+| SHADOW:MarkPlayedItemLegacy | partial | — |
+| SHADOW:MarkUnplayedItemLegacy | partial | — |
+| SHADOW:UnmarkFavoriteItemLegacy | partial | — |
+| SHADOW:UpdateItemUserDataLegacy | partial | — |
 | SHADOW:UpdateUserItemRatingLegacy | deferred | deferred: user-data legacy write path not implemented |
 | UnmarkFavoriteItem | partial | — |
 | UpdateItemUserData | partial | — |
@@ -777,7 +777,7 @@ These SDK conveniences are not counted in the REST parity fraction:
 ## Shadow coverage
 
 - Total shadow routes: 55
-- Registered: 35
+- Registered: 42
 
 ## Deferred-stubbed cohort
 
@@ -788,8 +788,8 @@ They use `status: stubbed` with `disposition: deferred` per decision D2.
 
 - OpenAPI operations: 364
 - Shadow routes: 55
-- Route snapshot routes: 345
-- Native routes (excluded from parity): 3
+- Route snapshot routes: 372
+- Native routes (excluded from parity): 23
 - Duplicate operation IDs: 0
 - Unknown exported routes: 0
 - Unknown result operations: 0

@@ -514,26 +514,6 @@ operations:
     status: deferred
     reason: "deferred: item suggestions not implemented"
 
-  SHADOW:GetUserImageByIndexLegacy:
-    status: deferred
-    reason: "deferred: profile-image legacy path not implemented"
-
-  SHADOW:GetUserImageLegacy:
-    status: deferred
-    reason: "deferred: profile-image legacy path not implemented"
-
-  SHADOW:MarkFavoriteItemLegacy:
-    status: deferred
-    reason: "deferred: user-data legacy write path not implemented"
-
-  SHADOW:MarkPlayedItemLegacy:
-    status: deferred
-    reason: "deferred: user-data legacy write path not implemented"
-
-  SHADOW:MarkUnplayedItemLegacy:
-    status: deferred
-    reason: "deferred: user-data legacy write path not implemented"
-
   SHADOW:PostUserImageByIndexLegacy:
     status: deferred
     reason: "deferred: profile-image legacy path not implemented"
@@ -541,14 +521,6 @@ operations:
   SHADOW:PostUserImageLegacy:
     status: deferred
     reason: "deferred: profile-image legacy path not implemented"
-
-  SHADOW:UnmarkFavoriteItemLegacy:
-    status: deferred
-    reason: "deferred: user-data legacy write path not implemented"
-
-  SHADOW:UpdateItemUserDataLegacy:
-    status: deferred
-    reason: "deferred: user-data legacy write path not implemented"
 
   SHADOW:UpdateUserItemRatingLegacy:
     status: deferred

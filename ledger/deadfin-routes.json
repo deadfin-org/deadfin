@@ -1,6 +1,6 @@
 {
   "format": "deadfin-route-snapshot/v1",
-  "revision": "d0325df5c7117a31078dff35ce9dff7ba52ec10b",
+  "revision": "bfde3301198a03f8dcd293431e3ff779704e6269",
   "routes": [
     {
       "Method": "POST",
@@ -1335,10 +1335,70 @@
       "Policy": "DefaultAuthorization"
     },
     {
+      "Method": "POST",
+      "Pattern": "/deadfin/v1/transcode-workers/join-tokens",
+      "OperationId": "NATIVE:CreateTranscodeWorkerJoinToken",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "POST",
+      "Pattern": "/deadfin/v1/transcode-workers/scaling-token",
+      "OperationId": "NATIVE:CreateTranscodeWorkerScalingToken",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "DELETE",
+      "Pattern": "/deadfin/v1/transcode-workers/scaling-token",
+      "OperationId": "NATIVE:DeleteTranscodeWorkerScalingToken",
+      "Policy": "RequiresElevation"
+    },
+    {
       "Method": "GET",
       "Pattern": "/deadfin/v1/build",
       "OperationId": "NATIVE:GetBuild",
       "Anonymous": true
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/metrics",
+      "OperationId": "NATIVE:GetMetrics",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/transcode-workers/join-tokens",
+      "OperationId": "NATIVE:GetTranscodeWorkerJoinTokens",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/transcode-workers/pins",
+      "OperationId": "NATIVE:GetTranscodeWorkerPins",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/transcode-workers/plain-http",
+      "OperationId": "NATIVE:GetTranscodeWorkerPlainHttp",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/transcode-workers/policy",
+      "OperationId": "NATIVE:GetTranscodeWorkerPolicy",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/workers/scaling",
+      "OperationId": "NATIVE:GetTranscodeWorkerScaling",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/transcode-workers",
+      "OperationId": "NATIVE:GetTranscodeWorkers",
+      "Policy": "RequiresElevation"
     },
     {
       "Method": "GET",
@@ -1347,10 +1407,65 @@
       "Policy": "RequiresElevation"
     },
     {
+      "Method": "DELETE",
+      "Pattern": "/deadfin/v1/transcode-workers/{workerId}",
+      "OperationId": "NATIVE:RevokeTranscodeWorker",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "DELETE",
+      "Pattern": "/deadfin/v1/transcode-workers/join-tokens/{tokenId}",
+      "OperationId": "NATIVE:RevokeTranscodeWorkerJoinToken",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "PUT",
+      "Pattern": "/deadfin/v1/transcode-workers/pins",
+      "OperationId": "NATIVE:SetTranscodeWorkerPins",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "PUT",
+      "Pattern": "/deadfin/v1/transcode-workers/policy",
+      "OperationId": "NATIVE:SetTranscodeWorkerPolicy",
+      "Policy": "RequiresElevation"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/workers/jobs/{id}/assets/{name}",
+      "OperationId": "NATIVE:TranscodeWorkerAsset"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/workers/connect",
+      "OperationId": "NATIVE:TranscodeWorkerConnect"
+    },
+    {
+      "Method": "PUT",
+      "Pattern": "/deadfin/v1/workers/jobs/{id}/files/{name}",
+      "OperationId": "NATIVE:TranscodeWorkerFile"
+    },
+    {
+      "Method": "POST",
+      "Pattern": "/deadfin/v1/workers/jobs/{id}/output",
+      "OperationId": "NATIVE:TranscodeWorkerOutput"
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/deadfin/v1/workers/jobs/{id}/source",
+      "OperationId": "NATIVE:TranscodeWorkerSource"
+    },
+    {
       "Method": "GET",
       "Pattern": "/deadfin/v1/setup",
       "OperationId": "NATIVE:UnlockSetup",
       "Anonymous": true
+    },
+    {
+      "Method": "POST",
+      "Pattern": "/deadfin/v1/transcode-workers/{workerId}",
+      "OperationId": "NATIVE:UpdateTranscodeWorker",
+      "Policy": "RequiresElevation"
     },
     {
       "Method": "POST",
@@ -1618,6 +1733,18 @@
     },
     {
       "Method": "GET",
+      "Pattern": "/Users/{userId}/Images/{imageType}/{imageIndex}",
+      "OperationId": "SHADOW:GetUserImageByIndexLegacy",
+      "Anonymous": true
+    },
+    {
+      "Method": "GET",
+      "Pattern": "/Users/{userId}/Images/{imageType}",
+      "OperationId": "SHADOW:GetUserImageLegacy",
+      "Anonymous": true
+    },
+    {
+      "Method": "GET",
       "Pattern": "/Users/{userId}/Views",
       "OperationId": "SHADOW:GetUserViewsLegacy",
       "Policy": "DefaultAuthorization"
@@ -1644,6 +1771,24 @@
       "Method": "HEAD",
       "Pattern": "/Videos/{itemId}/master.m3u8",
       "OperationId": "SHADOW:HeadMasterHlsVideoPlaylist",
+      "Policy": "DefaultAuthorization"
+    },
+    {
+      "Method": "POST",
+      "Pattern": "/Users/{userId}/FavoriteItems/{itemId}",
+      "OperationId": "SHADOW:MarkFavoriteItemLegacy",
+      "Policy": "DefaultAuthorization"
+    },
+    {
+      "Method": "POST",
+      "Pattern": "/Users/{userId}/PlayedItems/{itemId}",
+      "OperationId": "SHADOW:MarkPlayedItemLegacy",
+      "Policy": "DefaultAuthorization"
+    },
+    {
+      "Method": "DELETE",
+      "Pattern": "/Users/{userId}/PlayedItems/{itemId}",
+      "OperationId": "SHADOW:MarkUnplayedItemLegacy",
       "Policy": "DefaultAuthorization"
     },
     {
@@ -1686,6 +1831,18 @@
       "Method": "DELETE",
       "Pattern": "/Videos/ActiveEncodings",
       "OperationId": "SHADOW:StopEncodingProcess",
+      "Policy": "DefaultAuthorization"
+    },
+    {
+      "Method": "DELETE",
+      "Pattern": "/Users/{userId}/FavoriteItems/{itemId}",
+      "OperationId": "SHADOW:UnmarkFavoriteItemLegacy",
+      "Policy": "DefaultAuthorization"
+    },
+    {
+      "Method": "POST",
+      "Pattern": "/Users/{userId}/Items/{itemId}/UserData",
+      "OperationId": "SHADOW:UpdateItemUserDataLegacy",
       "Policy": "DefaultAuthorization"
     },
     {

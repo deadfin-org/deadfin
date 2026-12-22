@@ -1,8 +1,8 @@
 {
   "source": {
-    "deadfin_revision": "d0325df5c7117a31078dff35ce9dff7ba52ec10b",
+    "deadfin_revision": "bfde3301198a03f8dcd293431e3ff779704e6269",
     "jellyfin_pin": "b04614e18d2aeed8d3d3de920c381c6bd5b97bdb",
-    "route_count": 345,
+    "route_count": 372,
     "openapi_version": "12.0.0"
   },
   "operations": [
@@ -3695,28 +3695,24 @@
       "method": "GET",
       "path": "/Users/{userId}/Images/{imageType}/{imageIndex}",
       "subsystem": "Images",
-      "status": "deferred",
-      "disposition": "deferred",
-      "registered": false,
+      "status": "partial",
+      "registered": true,
       "shadow": true,
       "clients": [
         "web"
-      ],
-      "reason": "deferred: profile-image legacy path not implemented"
+      ]
     },
     {
       "id": "SHADOW:GetUserImageLegacy",
       "method": "GET",
       "path": "/Users/{userId}/Images/{imageType}",
       "subsystem": "Images",
-      "status": "deferred",
-      "disposition": "deferred",
-      "registered": false,
+      "status": "partial",
+      "registered": true,
       "shadow": true,
       "clients": [
         "web"
-      ],
-      "reason": "deferred: profile-image legacy path not implemented"
+      ]
     },
     {
       "id": "SHADOW:GetUserViewsLegacy",
@@ -3783,42 +3779,36 @@
       "method": "POST",
       "path": "/Users/{userId}/FavoriteItems/{itemId}",
       "subsystem": "UserData",
-      "status": "deferred",
-      "disposition": "deferred",
-      "registered": false,
+      "status": "partial",
+      "registered": true,
       "shadow": true,
       "clients": [
         "web"
-      ],
-      "reason": "deferred: user-data legacy write path not implemented"
+      ]
     },
     {
       "id": "SHADOW:MarkPlayedItemLegacy",
       "method": "POST",
       "path": "/Users/{userId}/PlayedItems/{itemId}",
       "subsystem": "UserData",
-      "status": "deferred",
-      "disposition": "deferred",
-      "registered": false,
+      "status": "partial",
+      "registered": true,
       "shadow": true,
       "clients": [
         "web"
-      ],
-      "reason": "deferred: user-data legacy write path not implemented"
+      ]
     },
     {
       "id": "SHADOW:MarkUnplayedItemLegacy",
       "method": "DELETE",
       "path": "/Users/{userId}/PlayedItems/{itemId}",
       "subsystem": "UserData",
-      "status": "deferred",
-      "disposition": "deferred",
-      "registered": false,
+      "status": "partial",
+      "registered": true,
       "shadow": true,
       "clients": [
         "web"
-      ],
-      "reason": "deferred: user-data legacy write path not implemented"
+      ]
     },
     {
       "id": "SHADOW:OnPlaybackProgress",
@@ -3938,28 +3928,24 @@
       "method": "DELETE",
       "path": "/Users/{userId}/FavoriteItems/{itemId}",
       "subsystem": "UserData",
-      "status": "deferred",
-      "disposition": "deferred",
-      "registered": false,
+      "status": "partial",
+      "registered": true,
       "shadow": true,
       "clients": [
         "web"
-      ],
-      "reason": "deferred: user-data legacy write path not implemented"
+      ]
     },
     {
       "id": "SHADOW:UpdateItemUserDataLegacy",
       "method": "POST",
       "path": "/Users/{userId}/Items/{itemId}/UserData",
       "subsystem": "UserData",
-      "status": "deferred",
-      "disposition": "deferred",
-      "registered": false,
+      "status": "partial",
+      "registered": true,
       "shadow": true,
       "clients": [
         "web"
-      ],
-      "reason": "deferred: user-data legacy write path not implemented"
+      ]
     },
     {
       "id": "SHADOW:UpdateUserConfigurationLegacy",

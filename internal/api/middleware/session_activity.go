@@ -30,8 +30,9 @@ func (activity *SessionActivity) Except(skip func(*http.Request) bool) *SessionA
 	return &SessionActivity{manager: activity.manager, skip: skip}
 }
 
-// Wrap restores a missing session for the authenticated user, refreshes that
-// user's existing session, and leaves another user's session untouched.
+// Wrap restores a missing session for the authenticated user and refreshes
+// the Client+DeviceID session. A session of another user on the same device
+// moves to the caller, as pinned RequestHelpers.GetSession (#942).
 func (activity *SessionActivity) Wrap(route router.Route, next http.Handler) http.Handler {
 	if route.Anonymous || route.Worker || activity == nil || activity.manager == nil {
 		return next

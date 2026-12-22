@@ -21,6 +21,8 @@ func TestUserImageRoutesLedger(t *testing.T) {
 	want := []router.Route{
 		{Method: http.MethodGet, Pattern: "/UserImage", OperationID: "GetUserImage", Anonymous: true},
 		{Method: http.MethodHead, Pattern: "/UserImage", OperationID: "HeadUserImage", Anonymous: true},
+		{Method: http.MethodGet, Pattern: "/Users/{userId}/Images/{imageType}", OperationID: "SHADOW:GetUserImageLegacy", Anonymous: true},
+		{Method: http.MethodGet, Pattern: "/Users/{userId}/Images/{imageType}/{imageIndex}", OperationID: "SHADOW:GetUserImageByIndexLegacy", Anonymous: true},
 	}
 	for _, expected := range want {
 		t.Run(expected.OperationID+"_"+expected.Method, func(t *testing.T) {
@@ -68,6 +70,48 @@ func TestUserImage(t *testing.T) {
 		{
 			name:       "malformed userId returns 400",
 			path:       "/UserImage?userId=not-a-uuid",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "Bad Request\n",
+		},
+		{
+			name:       "legacy path user returns 404",
+			path:       "/Users/" + userImageValidUUID + "/Images/Primary?tag=abc",
+			wantStatus: http.StatusNotFound,
+			wantBody:   "Not Found\n",
+		},
+		{
+			name:       "legacy path user by index returns 404",
+			path:       "/Users/" + userImageValidUUID + "/Images/primary/0",
+			wantStatus: http.StatusNotFound,
+			wantBody:   "Not Found\n",
+		},
+		{
+			name:       "legacy path user wins over query",
+			path:       "/Users/" + userImageValidUUID + "/Images/Primary?userId=00000000-0000-0000-0000-000000000000",
+			wantStatus: http.StatusNotFound,
+			wantBody:   "Not Found\n",
+		},
+		{
+			name:       "legacy all-zero path user returns 400",
+			path:       "/Users/00000000-0000-0000-0000-000000000000/Images/Primary",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "UserId is required if unauthenticated\n",
+		},
+		{
+			name:       "legacy malformed path user returns 400",
+			path:       "/Users/not-a-uuid/Images/Primary",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "Bad Request\n",
+		},
+		{
+			name:       "legacy unknown image type returns 400",
+			path:       "/Users/" + userImageValidUUID + "/Images/NotAType",
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "Bad Request\n",
+		},
+		{
+			name:       "legacy non-integer index returns 400",
+			path:       "/Users/" + userImageValidUUID + "/Images/Primary/x",
 			wantStatus: http.StatusBadRequest,
 			wantBody:   "Bad Request\n",
 		},

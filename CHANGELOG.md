@@ -13,6 +13,71 @@ newest release or release candidate. `:latest` follows the newest release.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-21
+
+v0.4.0 adds Live TV, remote transcode workers, playback through a server
+restart, the stream edge and server replicas on PostgreSQL. The image bundles
+deadfin-web v0.4.0-rc.1 at `/web/`, with Live TV for viewers and the
+transcode workers page. The 0.4.0-rc.1, rc.2 and rc.4 sections of
+[CHANGELOG.md](https://github.com/deadfin-org/deadfin/blob/master/CHANGELOG.md)
+list every change since 0.3.1; this section repeats the highlights and lists
+the changes since rc.4.
+
+### Highlights
+
+- **Live TV** (D20). An M3U tuner and an XMLTV guide feed the Jellyfin Live
+  TV API. Viewers of one channel share one upstream connection, and a dropped
+  or stalled upstream reconnects. Tuners filter channels by group and by
+  channel, and administrators share curated channel lists.
+- **Remote transcode workers** (D-118). `deadfin worker` runs transcodes on
+  another host with its own GPU. A placement policy chooses the host for each
+  job, and a worker that stops hands its jobs to another host at the next
+  segment. See [docs/transcode-workers.md](docs/transcode-workers.md).
+- **Playback continues through a server restart.** Play sessions persist
+  across a restart, `deadfin edge` serves segments while the server restarts
+  (D-119, D-120), and server replicas on PostgreSQL hand their sessions to a
+  peer during a rolling update (D-121).
+- **Faster search** on large libraries and large Live TV guides.
+
+### Added
+
+- An M3U tuner filters by channel as well as by group: `IncludeChannels`
+  and `ExcludeChannels` match a channel's `tvg-id` or name, ignoring case,
+  and take precedence over the group lists (D-91, #918, GitHub #34). A
+  filter edit reuses the cached playlist.
+- The user policy field `DisableWatchHistory` turns off automatic watch
+  history for one user, for a shared "Guest" profile (D-134, #920, GitHub
+  #36). That user's playback records no resume position, play count,
+  last-played date or played state, and does not scrobble to ListenBrainz.
+  Marking played, favorites and ratings still save. A policy save that omits
+  the field keeps the stored value.
+
+### Changed
+
+- `UserDto.HasPassword` and `HasConfiguredPassword` are false for a user
+  with no stored password, including a user imported from Jellyfin without
+  one (D-132, #919, GitHub #35). Clients sign such a user in from the login
+  screen without a password prompt. Sign-in is unchanged.
+
+### Fixed
+
+- Live TV "On Now": `GET /LiveTv/Programs/Recommended?isAiring=true` honours
+  `startIndex`, and `TotalRecordCount` is the number of programmes airing
+  now, so clients page through every airing channel. Programmes carry
+  `ChannelPrimaryImageTag` when the request asks for `ChannelInfo`, so
+  Swiftfin shows the channel logos (D-133, #917, GitHub #33).
+- `GET /Search/Hints` returns `StartDate` for guide programmes (#922, GitHub
+  #38).
+- jellyfin-web 12.0 saves played marks and favorites. The legacy routes
+  `/Users/{userId}/PlayedItems/{itemId}`, `/Users/{userId}/FavoriteItems/{itemId}`,
+  `/Users/{userId}/Items/{itemId}/UserData` and `GET /Users/{userId}/Images/{imageType}`
+  answer as their current forms do, as in Jellyfin (#938).
+- Two users signed in on one device (for example two Swiftfin profiles on
+  one Apple TV) share its session, and the user who calls last owns it, as
+  in Jellyfin (#942). Before, the second user's playback reports returned
+  404 and its WebSocket returned 409 in a retry loop, so Now Playing, remote
+  control and the transcode stop were lost for that user.
+
 ## [0.4.0-rc.4] - 2026-11-23
 
 Fourth release candidate for v0.4.0. It fixes a periodic stutter in HLS

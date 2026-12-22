@@ -4,15 +4,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
-	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/deadfin-org/deadfin/internal/dto"
 	"github.com/deadfin-org/deadfin/internal/session"
 	"github.com/deadfin-org/deadfin/internal/store"
+
+	"golang.org/x/net/websocket"
 )
 
 // A durable device token authenticates independently from the in-memory
@@ -95,55 +99,125 @@ func TestApplicationPersistentDeviceTokenRestoresSessionForPlaybackAfterRestart(
 	}
 }
 
-// A device token is an identity credential, not permission to mutate a live
-// session whose Client+DeviceID now belongs to another user. Progress is the
-// documented no-op for an unavailable target; an omitted capability Id must
-// reject rather than select that other user's current session.
-func TestApplicationCrossUserDeviceTokenCannotTouchOrReportCapabilitiesToDisplacedSession(t *testing.T) {
-	t.Run("progress leaves displaced session untouched", func(t *testing.T) {
-		app, tokenA, before := newDisplacedSessionSafetyFixture(t)
-		progress := authenticatedCompositionRequest(app.Router(), http.MethodPost, "/Sessions/Playing/Progress", []byte(`{"ItemId":"00000000-0000-0000-0000-000000b00001","PositionTicks":12345}`), tokenA)
-		if progress.Code != http.StatusNoContent {
-			t.Fatalf("cross-user progress status = %d, want %d; body: %s", progress.Code, http.StatusNoContent, progress.Body.String())
-		}
-		assertDisplacedSessionUntouched(t, app, before)
-	})
-
-	t.Run("implicit capability report rejects displaced session", func(t *testing.T) {
-		app, tokenA, before := newDisplacedSessionSafetyFixture(t)
-		capabilities := authenticatedCompositionRequest(app.Router(), http.MethodPost, "/Sessions/Capabilities/Full", []byte(`{"PlayableMediaTypes":["Video"],"SupportedCommands":["Play"],"SupportsMediaControl":true}`), tokenA)
-		if capabilities.Code != http.StatusNotFound {
-			t.Fatalf("cross-user implicit capability report status = %d, want %d; body: %s", capabilities.Code, http.StatusNotFound, capabilities.Body.String())
-		}
-		assertDisplacedSessionUntouched(t, app, before)
-	})
-}
-
-func newDisplacedSessionSafetyFixture(t *testing.T) (*application, string, session.Snapshot) {
-	t.Helper()
+// Two users signed in on one Client+DeviceID (Swiftfin on a shared Apple TV,
+// #942) each report capabilities, open the socket and report playback with no
+// 404 or 409. As pinned SessionManager.GetSessionInfo, the session belongs to
+// the user who called last, and GET /Sessions shows that user's Now Playing.
+func TestApplicationTwoUsersOnOneDeviceShareTheDeviceSession(t *testing.T) {
+	const runtimeTicks int64 = 20 * 60 * 10_000_000
 
 	app := newCompositionApplication(t, filepath.Join(t.TempDir(), "program-data"))
-	userA, err := app.UserService().Create(t.Context(), "session-owner-a", "correct password")
+	whiskey, err := app.UserService().Create(t.Context(), "whiskey", "correct password")
 	if err != nil {
-		t.Fatalf("create user A: %v", err)
+		t.Fatalf("create user whiskey: %v", err)
 	}
-	userB, err := app.UserService().Create(t.Context(), "session-owner-b", "correct password")
+	nana, err := app.UserService().Create(t.Context(), "nana", "correct password")
 	if err != nil {
-		t.Fatalf("create user B: %v", err)
+		t.Fatalf("create user nana: %v", err)
 	}
-	tokenA := issueSessionActivitySafetyToken(t, app, userA.ID)
-	before, err := app.sessions.LogActivity(t.Context(), session.Activity{
-		Client:         "Deadfin Test",
-		Version:        "1.0",
-		DeviceID:       "deadfin-test-device",
-		DeviceName:     "User B Device",
-		UserID:         userB.ID,
-		RemoteEndPoint: "203.0.113.10",
-	})
+	movieID := seedPlaystateTracerMovie(t, app, runtimeTicks)
+	users := []struct {
+		name  string
+		id    dto.UUID
+		token string
+	}{
+		{name: "whiskey", id: whiskey.ID, token: issueSessionActivitySafetyToken(t, app, whiskey.ID)},
+		{name: "nana", id: nana.ID, token: issueSessionActivitySafetyToken(t, app, nana.ID)},
+	}
+
+	server := httptest.NewServer(app.Router())
+	defer server.Close()
+	var sockets []*websocket.Conn
+	defer func() {
+		for _, socket := range sockets {
+			_ = socket.Close()
+		}
+	}()
+
+	var sessionID string
+	for round := 0; round < 2; round++ {
+		for _, user := range users {
+			step := fmt.Sprintf("round %d %s", round, user.name)
+			for _, request := range []struct {
+				method, path, body string
+			}{
+				{http.MethodPost, "/Sessions/Capabilities?PlayableMediaTypes=Video&SupportedCommands=Play&SupportsMediaControl=true", ""},
+				{http.MethodPost, "/Sessions/Capabilities/Full", `{"PlayableMediaTypes":["Video"],"SupportedCommands":["Play"],"SupportsMediaControl":true}`},
+			} {
+				var body []byte
+				if request.body != "" {
+					body = []byte(request.body)
+				}
+				record := authenticatedCompositionRequest(app.Router(), request.method, request.path, body, user.token)
+				if record.Code != http.StatusNoContent {
+					t.Fatalf("%s: %s %s status = %d, want %d; body: %s", step, request.method, request.path, record.Code, http.StatusNoContent, record.Body.String())
+				}
+			}
+
+			sockets = append(sockets, dialSharedDeviceSocket(t, server.URL, user.token, step))
+
+			for _, report := range []struct {
+				path string
+				body string
+			}{
+				{"/Sessions/Playing", fmt.Sprintf(`{"ItemId":%q,"CanSeek":true,"PositionTicks":0,"PlayMethod":"DirectPlay","PlaySessionId":"shared-device"}`, movieID.Dashed())},
+				{"/Sessions/Playing/Progress", fmt.Sprintf(`{"ItemId":%q,"CanSeek":true,"PositionTicks":%d,"PlayMethod":"DirectPlay","PlaySessionId":"shared-device"}`, movieID.Dashed(), int64(round+1)*10_000_000)},
+			} {
+				record := authenticatedCompositionRequest(app.Router(), http.MethodPost, report.path, []byte(report.body), user.token)
+				if record.Code != http.StatusNoContent {
+					t.Fatalf("%s: POST %s status = %d, want %d; body: %s", step, report.path, record.Code, http.StatusNoContent, record.Body.String())
+				}
+			}
+
+			snapshot, found := app.sessions.Session("Deadfin Test", "deadfin-test-device")
+			if !found {
+				t.Fatalf("%s: device session is missing", step)
+			}
+			if sessionID == "" {
+				sessionID = snapshot.ID
+			}
+			if snapshot.ID != sessionID {
+				t.Fatalf("%s: device session ID = %s, want stable %s", step, snapshot.ID, sessionID)
+			}
+			if snapshot.UserID != user.id {
+				t.Fatalf("%s: device session user = %s, want caller %s", step, snapshot.UserID, user.id)
+			}
+			if snapshot.NowPlaying == nil || snapshot.NowPlaying.ItemID != movieID {
+				t.Fatalf("%s: device session playback = %#v, want item %s", step, snapshot.NowPlaying, movieID.Dashed())
+			}
+
+			listed := authenticatedCompositionRequest(app.Router(), http.MethodGet, "/Sessions", nil, user.token)
+			if listed.Code != http.StatusOK {
+				t.Fatalf("%s: GET /Sessions status = %d; body: %s", step, listed.Code, listed.Body.String())
+			}
+			var sessions []struct {
+				UserID         dto.UUID        `json:"UserId"`
+				UserName       string          `json:"UserName"`
+				NowPlayingItem json.RawMessage `json:"NowPlayingItem"`
+			}
+			if err := json.Unmarshal(listed.Body.Bytes(), &sessions); err != nil {
+				t.Fatalf("%s: decode GET /Sessions: %v", step, err)
+			}
+			if len(sessions) != 1 || sessions[0].UserID != user.id || sessions[0].UserName != user.name || len(sessions[0].NowPlayingItem) == 0 || string(sessions[0].NowPlayingItem) == "null" {
+				t.Fatalf("%s: GET /Sessions = %s, want one session of %s with a Now Playing item", step, listed.Body.String(), user.name)
+			}
+		}
+	}
+}
+
+func dialSharedDeviceSocket(t *testing.T, serverURL, token, step string) *websocket.Conn {
+	t.Helper()
+
+	config, err := websocket.NewConfig("ws"+strings.TrimPrefix(serverURL, "http")+"/socket", serverURL)
 	if err != nil {
-		t.Fatalf("seed user B session: %v", err)
+		t.Fatalf("%s: websocket config: %v", step, err)
 	}
-	return app, tokenA, before
+	config.Header.Set("Authorization", `MediaBrowser Client="Deadfin Test", Device="Deadfin Browser", DeviceId="deadfin-test-device", Version="1.0", Token="`+token+`"`)
+	socket, err := websocket.DialConfig(config)
+	if err != nil {
+		t.Fatalf("%s: dial /socket: %v (a 409 here is #942)", step, err)
+	}
+	return socket
 }
 
 func issueSessionActivitySafetyToken(t *testing.T, app *application, userID dto.UUID) string {
@@ -163,22 +237,4 @@ func issueSessionActivitySafetyToken(t *testing.T, app *application, userID dto.
 		t.Fatal("issued persistent device token is empty")
 	}
 	return device.AccessToken
-}
-
-func assertDisplacedSessionUntouched(t *testing.T, app *application, want session.Snapshot) {
-	t.Helper()
-
-	got, found := app.sessions.Session("Deadfin Test", "deadfin-test-device")
-	if !found {
-		t.Fatal("displaced user B session was removed")
-	}
-	if got.UserID != want.UserID || got.Target != want.Target {
-		t.Fatalf("displaced session identity = owner %s target %#v, want owner %s target %#v", got.UserID, got.Target, want.UserID, want.Target)
-	}
-	if got.DeviceName != want.DeviceName || got.Version != want.Version || got.RemoteEndPoint != want.RemoteEndPoint || !got.LastActivity.Equal(want.LastActivity) {
-		t.Fatalf("displaced session activity = device %q version %q endpoint %q at %s, want device %q version %q endpoint %q at %s", got.DeviceName, got.Version, got.RemoteEndPoint, got.LastActivity, want.DeviceName, want.Version, want.RemoteEndPoint, want.LastActivity)
-	}
-	if !reflect.DeepEqual(got.Capabilities, want.Capabilities) {
-		t.Fatalf("displaced session capabilities = %#v, want %#v", got.Capabilities, want.Capabilities)
-	}
 }

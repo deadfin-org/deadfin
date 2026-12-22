@@ -111,7 +111,7 @@ the web client. To use jellyfin-web instead, see
 **3. Run Deadfin.** `:alpha` follows the newest release or release
 candidate. To control upgrades, put a tag from the
 [tags page](https://github.com/deadfin-org/deadfin/tags) in its place, for
-example `ghcr.io/deadfin-org/deadfin:v0.4.0-rc.2`.
+example `ghcr.io/deadfin-org/deadfin:v0.4.0`.
 
 ```yaml
 # compose.yaml
@@ -266,16 +266,22 @@ the app's own requests (its device profile and URLs) were sent to Deadfin.
 
 | Client | Sign-in | Browse | Direct play | Transcode | Subtitles |
 |---|---|---|---|---|---|
-| jellyfin-web 12.0 | ✅ app | ✅ app | — | — | — |
-| Swiftfin (tvOS 1.4.1, native player) | — | ✅ app | ✅ app; DV profile 7 ⚠️ | ⚠️ | QA |
+| jellyfin-web 12.0 | ✅ app | ✅ app | ✅ app | ✅ app | ASS ✅ app; SRT ❌ (#934) |
+| deadfin-web 0.4.0-rc.1 (bundled) | ✅ app | ✅ app | — | ✅ app | ❌ (deadfin-web#116) |
+| Swiftfin (tvOS 1.7.2, AVPlayer) | ✅ app | ✅ app | ✅ app | ✅ app | — |
 | Swiftfin (iOS) | ✅ API | ✅ API | ✅ API | ✅ API | ✅ API |
-| Infuse 8.5.7 for Mac | ✅ app | ✅ app | ✅ app | direct-plays | — |
+| Infuse 8.5.7 for Mac | ✅ app | ✅ app | ✅ app | direct-plays | ASS ✅ app |
 | Jellyfin for Android TV | — | — | ✅ API | ✅ API | ✅ API |
 
-— means no result yet. ⚠️: on Apple TV, Swiftfin's native player failed on
-Dolby Vision profile 7 and on a 20 Mbit/s H.264 transcode with rc.5. The fix
-is in v0.3.0-rc.6; the Apple TV retest is pending. Versions, dates, limits
-and the test steps for every other client are in
+— means no result yet. ❌ means the app ran and the step failed; the issue
+has the details. jellyfin-web 12.0 and deadfin-web were tested on
+v0.4.0-rc.4 and on `master` 594b37ca. deadfin-web resume starts at 0
+(deadfin-web#117). jellyfin-web mark played and favorite do not save
+(#938). Swiftfin tvOS 1.7.2 and Infuse were tested on v0.4.0-rc.4;
+Swiftfin plays Dolby Vision profile 7 remuxes and a 20 Mbit/s transcode on
+Apple TV. With two users signed in on one Apple TV, Now Playing is missing
+(#942). Versions, dates,
+limits and the test steps for every other client are in
 [docs/alpha/client-matrix.md](docs/alpha/client-matrix.md).
 Tested a client? Open a "Client compatibility report" issue.
 

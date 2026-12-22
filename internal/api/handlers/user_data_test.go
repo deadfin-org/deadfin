@@ -443,3 +443,165 @@ func assertState(t *testing.T, data dto.UserItemDataDto, itemID dto.UUID, positi
 		t.Fatalf("UserItemDataDto = %#v, want item=%#v key=%q position=%d played=%t count=%d favorite=%t", data, itemID, itemID.Dashed(), position, played, count, favorite)
 	}
 }
+
+func TestLegacyUserDataRoutesAreRegistered(t *testing.T) {
+	routes := router.New()
+	handlers.RegisterItems(routes, nil, nil, clock.NewReal())
+	policy := string(auth.PolicyDefaultAuthorization)
+	for _, want := range []router.Route{
+		{Method: http.MethodPost, Pattern: "/Users/{userId}/Items/{itemId}/UserData", OperationID: "SHADOW:UpdateItemUserDataLegacy", Policy: policy},
+		{Method: http.MethodPost, Pattern: "/Users/{userId}/PlayedItems/{itemId}", OperationID: "SHADOW:MarkPlayedItemLegacy", Policy: policy},
+		{Method: http.MethodDelete, Pattern: "/Users/{userId}/PlayedItems/{itemId}", OperationID: "SHADOW:MarkUnplayedItemLegacy", Policy: policy},
+		{Method: http.MethodPost, Pattern: "/Users/{userId}/FavoriteItems/{itemId}", OperationID: "SHADOW:MarkFavoriteItemLegacy", Policy: policy},
+		{Method: http.MethodDelete, Pattern: "/Users/{userId}/FavoriteItems/{itemId}", OperationID: "SHADOW:UnmarkFavoriteItemLegacy", Policy: policy},
+	} {
+		got, found := routeByOperation(routes.Routes(), want.OperationID)
+		if !found || got != want {
+			t.Errorf("route %s = %#v (found=%t), want %#v", want.OperationID, got, found, want)
+		}
+	}
+}
+
+// TestLegacyPlayedAndFavoriteRoundTrip replays the jellyfin-web 12.0
+// (jellyfin-apiclient) requests for mark played, mark unplayed, favorite and
+// unfavorite, and checks that each change is committed to the store.
+func TestLegacyPlayedAndFavoriteRoundTrip(t *testing.T) {
+	routes, items, userID, itemID := userDataRoutes(t)
+	base := "/Users/" + userID.String() + "/"
+	request := func(method, path, body string) dto.UserItemDataDto {
+		t.Helper()
+		record := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(body))
+		req.Header.Set("X-Item-Access-Actor", userID.String())
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		routes.ServeHTTP(record, req)
+		if record.Code != http.StatusOK {
+			t.Fatalf("%s %s status = %d; body=%q", method, path, record.Code, record.Body.String())
+		}
+		var result dto.UserItemDataDto
+		if err := json.Unmarshal(record.Body.Bytes(), &result); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		return result
+	}
+	stored := func() store.UserData {
+		t.Helper()
+		data, err := items.GetUserData(t.Context(), userID, itemID.Dashed())
+		if err != nil {
+			t.Fatalf("read committed user data: %v", err)
+		}
+		return data
+	}
+
+	// jellyfin-apiclient formats DatePlayed as yyyyMMddHHmmss.
+	played := request(http.MethodPost, base+"PlayedItems/"+itemID.String()+"?DatePlayed=20261221103045", "")
+	assertState(t, played, itemID, 0, true, 1, true)
+	wantPlayed := time.Date(2026, time.December, 21, 10, 30, 45, 0, time.UTC)
+	if played.LastPlayedDate == nil || !played.LastPlayedDate.Time.Equal(wantPlayed) {
+		t.Fatalf("LastPlayedDate = %v, want %s", played.LastPlayedDate, wantPlayed)
+	}
+	if data := stored(); !data.Played || data.PlayCount != 1 || data.LastPlayed == nil || !data.LastPlayed.Equal(wantPlayed) {
+		t.Fatalf("committed after mark played = %#v", data)
+	}
+
+	assertState(t, request(http.MethodDelete, base+"PlayedItems/"+itemID.String(), ""), itemID, 0, false, 0, true)
+	if data := stored(); data.Played || data.PlayCount != 0 || data.LastPlayed != nil {
+		t.Fatalf("committed after mark unplayed = %#v", data)
+	}
+
+	assertState(t, request(http.MethodDelete, base+"FavoriteItems/"+itemID.String(), ""), itemID, 0, false, 0, false)
+	if stored().IsFavorite {
+		t.Fatal("committed IsFavorite = true after unfavorite")
+	}
+	assertState(t, request(http.MethodPost, base+"FavoriteItems/"+itemID.String(), ""), itemID, 0, false, 0, true)
+	if !stored().IsFavorite {
+		t.Fatal("committed IsFavorite = false after favorite")
+	}
+
+	assertState(t, request(http.MethodPost, base+"Items/"+itemID.String()+"/UserData", `{"PlaybackPositionTicks":4242}`), itemID, 4242, false, 0, true)
+	if data := stored(); data.PositionTicks != 4242 {
+		t.Fatalf("committed after legacy UserData update = %#v", data)
+	}
+}
+
+func TestMarkPlayedAcceptsCompactLegacyDate(t *testing.T) {
+	routes, _, userID, itemID := userDataRoutes(t)
+	record := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/UserPlayedItems/"+itemID.Dashed()+"?userId="+userID.Dashed()+"&datePlayed=20260729101112", nil)
+	req.Header.Set("X-Item-Access-Actor", userID.String())
+	routes.ServeHTTP(record, req)
+	if record.Code != http.StatusOK {
+		t.Fatalf("POST played status = %d; body=%q", record.Code, record.Body.String())
+	}
+	var result dto.UserItemDataDto
+	if err := json.Unmarshal(record.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode played response: %v", err)
+	}
+	want := time.Date(2026, time.July, 29, 10, 11, 12, 0, time.UTC)
+	if result.LastPlayedDate == nil || !result.LastPlayedDate.Time.Equal(want) {
+		t.Fatalf("LastPlayedDate = %v, want %s", result.LastPlayedDate, want)
+	}
+}
+
+// TestLegacyUserDataRouteUser checks that the legacy aliases take the user
+// from the path, as upstream does, and that the path user goes through the
+// same access check as the modern userId query parameter.
+func TestLegacyUserDataRouteUser(t *testing.T) {
+	routes, _, userID, itemID := userDataRoutes(t)
+	otherID := itemsHandlerUUID(t, 1203)
+	for _, tc := range []struct {
+		name, method, path string
+		want               int
+	}{
+		{"path user wins over query", http.MethodPost, "/Users/" + otherID.String() + "/PlayedItems/" + itemID.String() + "?userId=" + userID.Dashed(), http.StatusForbidden},
+		{"cross user favorite", http.MethodPost, "/Users/" + otherID.String() + "/FavoriteItems/" + itemID.String(), http.StatusForbidden},
+		{"malformed path user", http.MethodDelete, "/Users/not-a-guid/PlayedItems/" + itemID.String(), http.StatusBadRequest},
+		{"malformed item", http.MethodDelete, "/Users/" + userID.String() + "/FavoriteItems/not-a-guid", http.StatusBadRequest},
+		{"missing item", http.MethodPost, "/Users/" + userID.String() + "/PlayedItems/" + itemsHandlerUUID(t, 1299).String(), http.StatusNotFound},
+		{"malformed date", http.MethodPost, "/Users/" + userID.String() + "/PlayedItems/" + itemID.String() + "?DatePlayed=yesterday", http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("X-Item-Access-Actor", userID.String())
+			routes.ServeHTTP(record, req)
+			if record.Code != tc.want {
+				t.Fatalf("status = %d, want %d; body=%q", record.Code, tc.want, record.Body.String())
+			}
+		})
+	}
+}
+
+// TestLegacyUserDataCrossUserIsForbidden checks that a non-administrator who
+// names another user gets 403 on every played and favorite route, legacy path
+// or modern query, as upstream RequestHelpers.GetUserId throws
+// SecurityException (403). The other user's data stays unwritten.
+func TestLegacyUserDataCrossUserIsForbidden(t *testing.T) {
+	routes, items, userID, itemID := userDataRoutes(t)
+	otherID := itemsHandlerUUID(t, 1203)
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/Users/" + otherID.String() + "/PlayedItems/" + itemID.String()},
+		{http.MethodDelete, "/Users/" + otherID.String() + "/PlayedItems/" + itemID.String()},
+		{http.MethodPost, "/Users/" + otherID.String() + "/FavoriteItems/" + itemID.String()},
+		{http.MethodDelete, "/Users/" + otherID.String() + "/FavoriteItems/" + itemID.String()},
+		{http.MethodPost, "/UserPlayedItems/" + itemID.String() + "?userId=" + otherID.Dashed()},
+		{http.MethodDelete, "/UserPlayedItems/" + itemID.String() + "?userId=" + otherID.Dashed()},
+		{http.MethodPost, "/UserFavoriteItems/" + itemID.String() + "?userId=" + otherID.Dashed()},
+		{http.MethodDelete, "/UserFavoriteItems/" + itemID.String() + "?userId=" + otherID.Dashed()},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			record := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("X-Item-Access-Actor", userID.String())
+			routes.ServeHTTP(record, req)
+			if record.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403; body=%q", record.Code, record.Body.String())
+			}
+		})
+	}
+	if data, err := items.GetUserData(t.Context(), otherID, itemID.Dashed()); err == nil && (data.Played || data.IsFavorite || data.PlayCount != 0) {
+		t.Fatalf("other user's data was written: %#v", data)
+	}
+}

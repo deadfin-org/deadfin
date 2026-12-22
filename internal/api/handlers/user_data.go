@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/deadfin-org/deadfin/internal/api/bind"
 	"github.com/deadfin-org/deadfin/internal/api/render"
@@ -30,11 +31,36 @@ type userDataHandler struct {
 	mutator UserDataMutator
 	users   ItemUserResolver
 	clock   clock.Clock
+	// routeUser selects the user from the {userId} path segment instead of
+	// the userId query parameter. The legacy /Users/{userId}/... aliases set
+	// it; upstream passes the route value into the same modern action.
+	routeUser bool
 }
 
 type userDataQuery struct {
-	UserID     *dto.UUID `query:"userId"`
-	DatePlayed *dto.Time `query:"datePlayed"`
+	UserID     *dto.UUID       `query:"userId"`
+	DatePlayed *legacyDateTime `query:"datePlayed"`
+}
+
+// legacyDateTime mirrors the pinned upstream LegacyDateTimeModelBinder on
+// datePlayed. jellyfin-apiclient sends the compact yyyyMMddHHmmss form,
+// which upstream reads as UTC. Other values use the ordinary DateTime
+// binding, normalized to UTC.
+type legacyDateTime struct {
+	value time.Time
+}
+
+func (t *legacyDateTime) UnmarshalText(text []byte) error {
+	if parsed, err := time.Parse("20060102150405", string(text)); err == nil {
+		t.value = parsed.UTC()
+		return nil
+	}
+	var parsed dto.Time
+	if err := parsed.UnmarshalText(text); err != nil {
+		return err
+	}
+	t.value = parsed.Time.UTC()
+	return nil
 }
 
 type optionalJSON[T any] struct {
@@ -103,6 +129,17 @@ func RegisterUserData(rt *router.Router, mutator UserDataMutator, items ItemRead
 	rt.Handle(http.MethodDelete, "/UserPlayedItems/{itemId}", router.Route{OperationID: "MarkUnplayedItem", Policy: policy}, h.markUnplayed)
 	rt.Handle(http.MethodPost, "/UserFavoriteItems/{itemId}", router.Route{OperationID: "MarkFavoriteItem", Policy: policy}, h.markFavorite)
 	rt.Handle(http.MethodDelete, "/UserFavoriteItems/{itemId}", router.Route{OperationID: "UnmarkFavoriteItem", Policy: policy}, h.unmarkFavorite)
+
+	// Legacy user-scoped aliases. Upstream keeps them with
+	// [Obsolete("Kept for backwards compatibility")] on the same [Authorize]
+	// controllers, and jellyfin-web 12.0 sends the played and favorite forms.
+	legacy := h
+	legacy.routeUser = true
+	rt.Handle(http.MethodPost, "/Users/{userId}/Items/{itemId}/UserData", router.Route{OperationID: "SHADOW:UpdateItemUserDataLegacy", Policy: policy}, legacy.update)
+	rt.Handle(http.MethodPost, "/Users/{userId}/PlayedItems/{itemId}", router.Route{OperationID: "SHADOW:MarkPlayedItemLegacy", Policy: policy}, legacy.markPlayed)
+	rt.Handle(http.MethodDelete, "/Users/{userId}/PlayedItems/{itemId}", router.Route{OperationID: "SHADOW:MarkUnplayedItemLegacy", Policy: policy}, legacy.markUnplayed)
+	rt.Handle(http.MethodPost, "/Users/{userId}/FavoriteItems/{itemId}", router.Route{OperationID: "SHADOW:MarkFavoriteItemLegacy", Policy: policy}, legacy.markFavorite)
+	rt.Handle(http.MethodDelete, "/Users/{userId}/FavoriteItems/{itemId}", router.Route{OperationID: "SHADOW:UnmarkFavoriteItemLegacy", Policy: policy}, legacy.unmarkFavorite)
 }
 
 func (h userDataHandler) update(w http.ResponseWriter, r *http.Request) {
@@ -173,7 +210,7 @@ func (h userDataHandler) markPlayed(w http.ResponseWriter, r *http.Request) {
 		}
 		data.PositionTicks = 0
 		if query.DatePlayed != nil {
-			played := query.DatePlayed.Time.UTC()
+			played := query.DatePlayed.value
 			data.LastPlayed = &played
 		} else if data.LastPlayed == nil {
 			played := h.clock.Now().UTC()
@@ -209,6 +246,14 @@ func (h userDataHandler) mutate(w http.ResponseWriter, r *http.Request, change f
 	if err := bind.QueryRequest(r, &query); err != nil {
 		userDataBadRequest(w)
 		return
+	}
+	if h.routeUser {
+		routeUserID, err := dto.ParseUUID(chi.URLParam(r, "userId"))
+		if err != nil {
+			userDataBadRequest(w)
+			return
+		}
+		query.UserID = &routeUserID
 	}
 	itemID, err := dto.ParseUUID(chi.URLParam(r, "itemId"))
 	if err != nil || itemID.IsNil() {

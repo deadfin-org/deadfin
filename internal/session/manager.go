@@ -42,6 +42,9 @@ const (
 	AuthenticatedActivityRejected AuthenticatedActivityOutcome = iota
 	AuthenticatedActivityCreated
 	AuthenticatedActivityTouched
+	// AuthenticatedActivityReassigned reports that the Client+DeviceID
+	// session moved from another user to the caller.
+	AuthenticatedActivityReassigned
 )
 
 // Capabilities are the playback controls and device profile reported by a
@@ -309,19 +312,10 @@ func (manager *Manager) LogActivity(_ context.Context, activity Activity) (Snaps
 		return cloneSnapshot(*session), nil
 	}
 
-	if session.UserID != activity.UserID {
-		manager.stopProgressLocked(session.ID)
-		session.NowPlaying = nil
-		session.LastPlaybackCheckIn = time.Time{}
-		session.LastPausedDate = nil
-		session.NowPlayingQueue = nil
-		session.PlaylistItemID = ""
-	}
+	manager.assignUserLocked(session, activity)
 	session.Target.Generation = manager.nextTargetGenerationLocked()
 	session.Client = activity.Client
 	session.Version = activity.Version
-	session.UserID = activity.UserID
-	session.AdditionalUserIDs = append([]dto.UUID(nil), activity.AdditionalUserIDs...)
 	session.LastActivity = now
 	if activity.DeviceName != "" {
 		session.DeviceName = activity.DeviceName
@@ -366,8 +360,11 @@ func (manager *Manager) SessionByID(id string) (Snapshot, bool) {
 }
 
 // RecordAuthenticatedActivity atomically records an authenticated request.
-// It creates an absent client/device session, refreshes only the owner's
-// session, and leaves a displaced user's session unchanged.
+// It creates an absent client/device session and refreshes an existing one.
+// When another user calls on the same Client+DeviceID, the session moves to
+// that user with a new target generation, as pinned
+// SessionManager.GetSessionInfo sets UserId to the current caller
+// (SessionManager.cs:491-513). The last user to act owns the session (#942).
 func (manager *Manager) RecordAuthenticatedActivity(activity Activity) AuthenticatedActivityOutcome {
 	if activity.Client == "" || activity.DeviceID == "" {
 		return AuthenticatedActivityRejected
@@ -388,13 +385,33 @@ func (manager *Manager) RecordAuthenticatedActivity(activity Activity) Authentic
 		manager.publishChangeLocked(snapshot.ID, ChangeCreated, true)
 		return AuthenticatedActivityCreated
 	}
+	outcome := AuthenticatedActivityTouched
 	if snapshot.UserID != activity.UserID {
-		return AuthenticatedActivityRejected
+		manager.assignUserLocked(snapshot, activity)
+		snapshot.Target.Generation = manager.nextTargetGenerationLocked()
+		outcome = AuthenticatedActivityReassigned
 	}
 
 	manager.touchSessionLocked(snapshot, activity, now)
-	manager.publishChangeLocked(snapshot.ID, ChangeActivity, false)
-	return AuthenticatedActivityTouched
+	manager.publishChangeLocked(snapshot.ID, ChangeActivity, outcome == AuthenticatedActivityReassigned)
+	return outcome
+}
+
+// assignUserLocked gives session to the user of activity. A change of user
+// ends the previous user's playback projection and automatic progress, so a
+// report or progress tick of the previous user cannot write the new user's
+// data. The caller rotates the target generation.
+func (manager *Manager) assignUserLocked(session *Snapshot, activity Activity) {
+	if session.UserID != activity.UserID {
+		manager.stopProgressLocked(session.ID)
+		session.NowPlaying = nil
+		session.LastPlaybackCheckIn = time.Time{}
+		session.LastPausedDate = nil
+		session.NowPlayingQueue = nil
+		session.PlaylistItemID = ""
+	}
+	session.UserID = activity.UserID
+	session.AdditionalUserIDs = append([]dto.UUID(nil), activity.AdditionalUserIDs...)
 }
 
 func (manager *Manager) createSessionLocked(key sessionKey, activity Activity, now time.Time) *Snapshot {
